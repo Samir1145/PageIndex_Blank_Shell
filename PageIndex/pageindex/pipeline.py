@@ -198,6 +198,76 @@ def _format_tree_for_clerk(doc_id: int | None) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Helpers — merge multiple docs per party into one submission
+# ---------------------------------------------------------------------------
+
+def _merge_clerk_outputs(docs: list[dict]) -> dict[str, StandardizedPartySubmission]:
+    """
+    Given case_documents rows, group by party_role and merge clerk outputs.
+    If a party has multiple docs, their extracted facts, issues, citations,
+    and prayers are concatenated into a single StandardizedPartySubmission.
+    """
+    by_role: dict[str, list[StandardizedPartySubmission]] = {}
+    for cd in docs:
+        if not cd.get("clerk_output"):
+            continue
+        sub = StandardizedPartySubmission.model_validate_json(cd["clerk_output"])
+        by_role.setdefault(cd["party_role"], []).append(sub)
+
+    merged: dict[str, StandardizedPartySubmission] = {}
+    for role, subs in by_role.items():
+        if len(subs) == 1:
+            merged[role] = subs[0]
+            continue
+        seen_issues: set[str] = set()
+        seen_prayers: set[str] = set()
+        merged[role] = StandardizedPartySubmission(
+            party_role=subs[0].party_role,
+            document_type=subs[0].document_type,
+            extracted_facts=[f for s in subs for f in s.extracted_facts],
+            issues_raised=[
+                i for s in subs for i in s.issues_raised
+                if not (i in seen_issues or seen_issues.add(i))
+            ],
+            cited_laws_and_cases=[c for s in subs for c in s.cited_laws_and_cases],
+            prayers=[
+                p for s in subs for p in s.prayers
+                if not (p in seen_prayers or seen_prayers.add(p))
+            ],
+        )
+    return merged
+
+
+def _merge_verifier_outputs(docs: list[dict]) -> dict[str, VerifiedPartySubmission]:
+    """
+    Group verifier outputs by party_role and merge. For multi-doc parties,
+    concatenate flags and citation audits; average overall_confidence.
+    """
+    by_role: dict[str, list[VerifiedPartySubmission]] = {}
+    for cd in docs:
+        if not cd.get("verifier_output"):
+            continue
+        audit = VerifiedPartySubmission.model_validate_json(cd["verifier_output"])
+        by_role.setdefault(cd["party_role"], []).append(audit)
+
+    merged: dict[str, VerifiedPartySubmission] = {}
+    for role, audits in by_role.items():
+        if len(audits) == 1:
+            merged[role] = audits[0]
+            continue
+        merged[role] = VerifiedPartySubmission(
+            party_role=audits[0].party_role,
+            overall_confidence=sum(a.overall_confidence for a in audits) / len(audits),
+            flags=[f for a in audits for f in (a.flags or [])],
+            citation_audit=[c for a in audits for c in (a.citation_audit or [])],
+            internal_contradictions=[
+                c for a in audits for c in (a.internal_contradictions or [])
+            ],
+        )
+    return merged
+
+
+# ---------------------------------------------------------------------------
 # Stage 1 — Clerk
 # ---------------------------------------------------------------------------
 
@@ -278,11 +348,7 @@ def run_pipeline_clerk(case_id: int):
     # Non-fatal: a failure here logs a warning but does not block the pipeline.
     try:
         fresh_docs = db.get_case_documents(case_id)
-        submissions = {
-            cd["party_role"]: StandardizedPartySubmission.model_validate_json(cd["clerk_output"])
-            for cd in fresh_docs
-            if cd.get("clerk_output")
-        }
+        submissions = _merge_clerk_outputs(fresh_docs)
         if submissions:
             audit = run_citation_auditor(model=model, submissions=submissions)
             db.save_citation_audit(case_id, audit.model_dump_json())
@@ -328,16 +394,14 @@ def run_pipeline_registrar(case_id: int):
     model = case["model"]
     case_docs = db.get_case_documents(case_id)
 
-    submissions: dict[str, StandardizedPartySubmission] = {}
-    audits: dict[str, VerifiedPartySubmission] = {}
-
+    # Validate all docs have clerk output before merging
     for cd in case_docs:
         if not cd["clerk_output"]:
             db.update_case_status(case_id, "error", f"Missing clerk output for case_doc {cd['id']}")
             raise ValueError(f"clerk_output missing for case_doc_id={cd['id']}")
-        submissions[cd["party_role"]] = StandardizedPartySubmission.model_validate_json(cd["clerk_output"])
-        if cd.get("verifier_output"):
-            audits[cd["party_role"]] = VerifiedPartySubmission.model_validate_json(cd["verifier_output"])
+
+    submissions = _merge_clerk_outputs(case_docs)
+    audits = _merge_verifier_outputs(case_docs)
 
     petitioner = submissions.get("Petitioner")
     respondent = submissions.get("Respondent")

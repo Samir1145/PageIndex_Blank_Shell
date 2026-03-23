@@ -15,6 +15,9 @@ import logging
 import yaml
 from pathlib import Path
 from types import SimpleNamespace as config
+import instructor
+from pydantic import BaseModel, Field
+from typing import Literal, Optional
 
 # Backward compatibility: support CHATGPT_API_KEY as alias for OPENAI_API_KEY
 if not os.getenv("OPENAI_API_KEY") and os.getenv("CHATGPT_API_KEY"):
@@ -590,24 +593,115 @@ def add_node_text_with_labels(node, pdf_pages):
     return
 
 
-async def generate_node_summary(node, model=None):
-    prompt = f"""You are given a part of a document, your task is to generate a description of the partial document about what are main points covered in the partial document.
+# ---------------------------------------------------------------------------
+# Structured node analysis models
+# ---------------------------------------------------------------------------
 
-    Partial Document Text: {node['text']}
-    
-    Directly return the description, do not include any other text.
-    """
-    response = await llm_acompletion(model, prompt)
-    return response
+class CitationRef(BaseModel):
+    citation: str = Field(description="Citation exactly as written in the text")
+    type: Literal['case', 'statute', 'rule', 'other'] = Field(default='other')
+    context: Optional[str] = Field(default=None, description="One sentence on how this citation is used")
+
+
+class TimelineEvent(BaseModel):
+    date: str = Field(description="Date or time reference, as written or ISO format")
+    event: str = Field(description="What happened on this date")
+
+
+class NodeAnalysis(BaseModel):
+    """Rich structured analysis of one tree node — replaces plain text summary."""
+    summary: str = Field(description="2-3 sentence neutral description of what this section covers")
+    key_facts: list[str] = Field(
+        default_factory=list,
+        description="Discrete, atomic factual claims made in this section. Each item is one self-contained sentence."
+    )
+    citations: list[CitationRef] = Field(
+        default_factory=list,
+        description="All statutes, rules, and case citations referenced in this section"
+    )
+    section_type: Literal['facts', 'argument', 'prayer', 'evidence', 'procedural_history', 'background', 'exhibit', 'other'] = Field(
+        default='other',
+        description="The functional role of this section in the document"
+    )
+    importance_score: int = Field(
+        default=5,
+        ge=0, le=10,
+        description="0-10: how central is this section to the core legal dispute (10 = most important)"
+    )
+    timeline_events: list[TimelineEvent] = Field(
+        default_factory=list,
+        description="Specific dated events mentioned in this section"
+    )
+
+
+_async_instructor_client = instructor.from_litellm(litellm.acompletion)
+
+
+async def generate_node_analysis(node, model: str | None = None) -> NodeAnalysis:
+    """Generate rich structured analysis for one tree node using Instructor."""
+    text = node.get('text', '').strip()
+    title = node.get('title', 'Untitled Section')
+    model = model or 'gpt-4o-mini'
+
+    prompt = f"""You are a senior legal analyst. Analyse the following section of a legal document.
+
+Section Title: {title}
+
+Section Text:
+{text[:12000]}
+
+Extract the following:
+- summary: 2-3 neutral sentences describing what this section covers
+- key_facts: list of discrete, atomic factual claims (each a standalone sentence). Leave empty if none.
+- citations: every statute, rule, or case citation mentioned (exactly as written). Leave empty if none.
+- section_type: classify as one of: facts / argument / prayer / evidence / procedural_history / background / exhibit / other
+- importance_score: 0-10 integer — how central is this section to the core legal dispute (10 = critical)
+- timeline_events: specific dated events mentioned. Leave empty if none.
+
+Return JSON matching the schema exactly."""
+
+    try:
+        result = await _async_instructor_client.chat.completions.create(
+            model=model,
+            messages=[{"role": "user", "content": prompt}],
+            response_model=NodeAnalysis,
+            temperature=0,
+            max_retries=3,
+        )
+        return result
+    except Exception as exc:
+        logging.warning(
+            "generate_node_analysis failed for node %r — falling back to plain summary | %s",
+            title, exc,
+        )
+        # Graceful degradation: run plain summary call and return minimal NodeAnalysis
+        try:
+            plain = await llm_acompletion(model, f"Summarise this legal document section in 2-3 sentences.\n\nTitle: {title}\n\nText:\n{text[:8000]}")
+        except Exception:
+            plain = ""
+        return NodeAnalysis(
+            summary=plain or f"Section: {title}",
+            key_facts=[],
+            citations=[],
+            section_type='other',
+            importance_score=5,
+            timeline_events=[],
+        )
 
 
 async def generate_summaries_for_structure(structure, model=None):
+    """Run NodeAnalysis on every node in parallel and store all fields on each node dict."""
     nodes = structure_to_list(structure)
-    tasks = [generate_node_summary(node, model=model) for node in nodes]
-    summaries = await asyncio.gather(*tasks)
-    
-    for node, summary in zip(nodes, summaries):
-        node['summary'] = summary
+    tasks = [generate_node_analysis(node, model=model) for node in nodes]
+    analyses = await asyncio.gather(*tasks)
+
+    for node, analysis in zip(nodes, analyses):
+        node['summary']          = analysis.summary
+        node['key_facts']        = analysis.key_facts
+        node['citations']        = [c.model_dump() for c in analysis.citations]
+        node['section_type']     = analysis.section_type
+        node['importance_score'] = analysis.importance_score
+        node['timeline_events']  = [e.model_dump() for e in analysis.timeline_events]
     return structure
 
 

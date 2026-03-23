@@ -26,6 +26,10 @@ from .devils_advocate.agent    import run_devils_advocate
 from .judge.agent              import run_judge_on_issue, run_judge_final_order
 from .drafter.agent            import run_drafter
 from .note_builder.agent       import run_note_builder
+from .facts_extractor.agent      import run_facts_extractor
+from .citations_extractor.agent  import run_citations_extractor
+from .issues_extractor.agent     import run_issues_extractor
+from .prayers_extractor.agent    import run_prayers_extractor
 
 __all__ = [
     "run_clerk",
@@ -38,4 +42,8 @@ __all__ = [
     "run_judge_final_order",
     "run_drafter",
     "run_note_builder",
+    "run_facts_extractor",
+    "run_citations_extractor",
+    "run_issues_extractor",
+    "run_prayers_extractor",
 ]

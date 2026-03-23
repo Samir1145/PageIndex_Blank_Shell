@@ -632,6 +632,212 @@ body {
   flex-shrink: 0;
 }
 
+/* ── PDF Toolbar ── */
+.pdf-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  flex-shrink: 0;
+  min-height: 34px;
+}
+.pdf-tool-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+  flex-shrink: 0;
+}
+.pdf-tool-btn:hover { background: var(--hover-bg); color: var(--text-primary); }
+.pdf-tool-btn.active { background: rgba(108,142,191,0.18); color: var(--accent); }
+.pdf-tool-sep { width: 1px; height: 18px; background: var(--border); margin: 0 2px; flex-shrink: 0; }
+.pdf-tool-flex-gap { flex: 1; }
+.pdf-highlight-colors {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding: 0 4px;
+}
+.pdf-color-swatch {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: border-color 0.12s, transform 0.1s;
+  flex-shrink: 0;
+}
+.pdf-color-swatch:hover { transform: scale(1.15); }
+.pdf-color-swatch.active { border-color: var(--text-primary); }
+/* Search bar */
+.pdf-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 2px 4px;
+}
+.pdf-search-input {
+  border: none;
+  background: transparent;
+  outline: none;
+  font-size: 12px;
+  color: var(--text-primary);
+  width: 140px;
+}
+.pdf-search-count {
+  font-size: 10px;
+  color: var(--text-secondary);
+  padding: 0 4px;
+  white-space: nowrap;
+}
+.pdf-search-nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.pdf-search-nav:hover { background: var(--hover-bg); color: var(--text-primary); }
+
+/* ── PDF cursor styles per tool ── */
+.pdf-viewport.tool-highlight { cursor: text; }
+.pdf-viewport.tool-pin { cursor: crosshair; }
+
+/* ── Highlight + search overlays ── */
+.pdf-highlight-overlay {
+  position: absolute;
+  border-radius: 2px;
+  mix-blend-mode: multiply;
+  pointer-events: auto;
+  cursor: pointer;
+  z-index: 2;
+}
+.pdf-search-overlay {
+  position: absolute;
+  background: rgba(59,130,246,0.3);
+  border-radius: 2px;
+  pointer-events: none;
+  z-index: 3;
+}
+.pdf-search-overlay.active {
+  background: rgba(245,158,11,0.5);
+  outline: 1.5px solid #f59e0b;
+}
+
+/* ── Pin icon ── */
+.pdf-pin-icon {
+  position: absolute;
+  transform: translate(-8px, -14px);
+  cursor: pointer;
+  z-index: 4;
+  line-height: 0;
+}
+.pdf-pin-icon:hover svg { filter: drop-shadow(0 1px 3px rgba(0,0,0,0.3)); }
+.pdf-pin-tooltip {
+  position: absolute;
+  top: 18px;
+  left: 0;
+  z-index: 20;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  min-width: 180px;
+  max-width: 260px;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.12);
+}
+.pdf-pin-tooltip-body {
+  font-size: 12px;
+  color: var(--text-primary);
+  line-height: 1.5;
+  margin-bottom: 6px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.pdf-pin-delete {
+  font-size: 10px;
+  color: #ef4444;
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+}
+.pdf-pin-delete:hover { text-decoration: underline; }
+
+/* ── Pending pin form (fixed position) ── */
+.pdf-pin-form {
+  position: fixed;
+  z-index: 200;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  width: 240px;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.14);
+}
+.pdf-pin-form-header {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.pdf-pin-form-textarea {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 12px;
+  color: var(--text-primary);
+  background: var(--bg);
+  resize: none;
+  outline: none;
+  box-sizing: border-box;
+}
+.pdf-pin-form-textarea:focus { border-color: var(--accent); }
+.pdf-pin-form-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+  justify-content: flex-end;
+}
+.pdf-pin-save-btn {
+  padding: 4px 12px;
+  border-radius: 5px;
+  border: none;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+}
+.pdf-pin-cancel-btn {
+  padding: 4px 10px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
 .pdf-viewport {
   flex: 1;
   min-height: 0;
@@ -1009,6 +1215,137 @@ body {
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.5px;
+}
+
+/* ── Node Analysis (richer PageIndex output) ── */
+.node-analysis {
+  max-width: calc(100% - 24px);
+  margin-bottom: 2px;
+}
+.node-analysis-header {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 3px 0;
+  cursor: pointer;
+  flex-wrap: wrap;
+}
+.node-section-type {
+  flex-shrink: 0;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(99,102,241,0.1);
+  color: #6366f1;
+}
+.node-section-type.facts          { background: rgba(16,185,129,0.1);  color: #10b981; }
+.node-section-type.argument       { background: rgba(239,68,68,0.1);   color: #ef4444; }
+.node-section-type.prayer         { background: rgba(245,158,11,0.1);  color: #f59e0b; }
+.node-section-type.evidence       { background: rgba(59,130,246,0.1);  color: #3b82f6; }
+.node-section-type.procedural_history { background: rgba(139,92,246,0.1); color: #8b5cf6; }
+.node-section-type.background     { background: rgba(107,114,128,0.1); color: #6b7280; }
+.node-section-type.exhibit        { background: rgba(236,72,153,0.1);  color: #ec4899; }
+.node-importance {
+  flex-shrink: 0;
+  font-size: 9px;
+  letter-spacing: -1px;
+  color: #f59e0b;
+  font-family: monospace;
+}
+.node-summary-inline {
+  font-size: 11px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+  flex: 1;
+  min-width: 0;
+}
+.node-analysis-chevron {
+  font-size: 13px;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+  transition: transform 0.15s;
+  display: inline-block;
+}
+.node-analysis-chevron.expanded { transform: rotate(90deg); }
+.node-analysis-detail {
+  padding: 4px 0 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.node-analysis-section {}
+.node-analysis-section-label {
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-secondary);
+  margin-bottom: 3px;
+}
+.node-facts-list {
+  margin: 0;
+  padding-left: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.node-facts-list li {
+  font-size: 11px;
+  color: var(--text-primary);
+  line-height: 1.4;
+}
+.node-citations-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.node-citation-item {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+}
+.node-citation-type {
+  flex-shrink: 0;
+  font-size: 8px;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 1px 4px;
+  border-radius: 2px;
+  background: rgba(59,130,246,0.1);
+  color: #3b82f6;
+}
+.node-citation-type.case    { background: rgba(239,68,68,0.1);  color: #ef4444; }
+.node-citation-type.statute { background: rgba(16,185,129,0.1); color: #10b981; }
+.node-citation-type.rule    { background: rgba(245,158,11,0.1); color: #f59e0b; }
+.node-citation-text {
+  font-size: 11px;
+  color: var(--text-primary);
+  line-height: 1.3;
+}
+.node-timeline-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.node-timeline-item {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.node-timeline-date {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.node-timeline-event {
+  font-size: 11px;
+  color: var(--text-primary);
+  line-height: 1.3;
 }
 
 /* ============================================================
@@ -2225,12 +2562,33 @@ body {
 .cws-doc-card-title {
   font-size: 12px;
   font-weight: 500;
+  line-height: 1.2;
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.cws-doc-card-meta { font-size: 10px; color: var(--text-secondary); margin-top: 2px; }
+.cws-doc-card-meta { font-size: 10px; line-height: 1.2; color: var(--text-secondary); margin-top: 1px; }
+.doc-scanned-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  background: rgba(245, 158, 11, 0.12);
+  color: #d97706;
+  vertical-align: middle;
+}
+.doc-scanned-badge.ocr-running {
+  background: rgba(99, 102, 241, 0.12);
+  color: #6366f1;
+}
+.doc-scanned-badge.ocr-failed {
+  background: rgba(239, 68, 68, 0.12);
+  color: #ef4444;
+}
 .cws-doc-card-right {
   display: flex;
   align-items: center;
@@ -2846,12 +3204,29 @@ body {
 }
 
 /* =========================================================================
+   Panel resize handle — sits between pdf-panel and content-panel
+   ========================================================================= */
+.panel-resize-handle {
+  width: 5px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  background: transparent;
+  transition: background 0.15s;
+  position: relative;
+  z-index: 10;
+}
+.panel-resize-handle:hover,
+.panel-resize-handle:active {
+  background: var(--accent);
+  opacity: 0.35;
+}
+
+/* =========================================================================
    Content panel (replaces case-dual-col + doc-col + agent-col)
    ========================================================================= */
 .content-panel {
   flex: 1;
-  min-width: 280px;
-  max-width: 460px;
+  min-width: 240px;
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
@@ -4567,3 +4942,220 @@ body {
   line-height: 1;
 }
 [data-theme="dark"] .error-toast { background: #2c2c2e; }
+
+/* =========================================================================
+   ANALYSIS view — Option B document-level extraction
+   ========================================================================= */
+.analysis-view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.analysis-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px 20px;
+  text-align: center;
+}
+.analysis-empty p {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  max-width: 240px;
+  margin: 0;
+}
+.analysis-run-btn {
+  padding: 8px 18px;
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.analysis-run-btn:hover { opacity: 0.88; }
+.analysis-generating {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.analysis-passes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  text-align: center;
+}
+/* Tab nav */
+.analysis-nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 10px 0;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
+}
+.analysis-nav-btn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: none;
+  border-radius: 5px 5px 0 0;
+  background: transparent;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.analysis-nav-btn:hover { color: var(--text-primary); }
+.analysis-nav-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
+.analysis-nav-count {
+  font-size: 9px;
+  background: var(--hover-bg);
+  border-radius: 8px;
+  padding: 1px 5px;
+  font-weight: 600;
+}
+.analysis-rerun-btn {
+  margin-left: auto;
+  padding: 3px 6px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  font-size: 13px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.analysis-rerun-btn:hover { color: var(--text-primary); background: var(--hover-bg); }
+/* List */
+.analysis-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+/* Cards */
+.analysis-fact-card,
+.analysis-citation-card,
+.analysis-issue-card,
+.analysis-prayer-card {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 8px 10px;
+  background: var(--surface);
+}
+.analysis-prayer-card.interim { border-left: 3px solid #f59e0b; }
+.analysis-card-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 5px;
+  flex-wrap: wrap;
+}
+.analysis-card-body {
+  font-size: 12px;
+  color: var(--text-primary);
+  line-height: 1.5;
+}
+/* Party badges */
+.analysis-party-badge {
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 2px 6px;
+  border-radius: 3px;
+}
+.analysis-party-badge.petitioner { background: rgba(99,102,241,0.12); color: #6366f1; }
+.analysis-party-badge.respondent { background: rgba(239,68,68,0.12);  color: #ef4444; }
+.analysis-party-badge.court      { background: rgba(16,185,129,0.12); color: #10b981; }
+.analysis-party-badge.general    { background: rgba(107,114,128,0.1); color: #6b7280; }
+/* Type badges */
+.analysis-type-badge {
+  font-size: 9px; font-weight: 700; text-transform: uppercase;
+  padding: 2px 5px; border-radius: 3px;
+}
+.analysis-type-badge.case    { background: rgba(239,68,68,0.1);   color: #ef4444; }
+.analysis-type-badge.statute { background: rgba(16,185,129,0.1);  color: #10b981; }
+.analysis-type-badge.rule    { background: rgba(245,158,11,0.1);  color: #f59e0b; }
+.analysis-type-badge.other   { background: rgba(107,114,128,0.1); color: #6b7280; }
+/* Page pill */
+.analysis-page-pill {
+  font-size: 9px; padding: 1px 6px;
+  border-radius: 8px; border: 1px solid var(--border);
+  background: transparent; color: var(--accent);
+  cursor: pointer; margin-left: auto;
+}
+.analysis-page-pill:hover { background: var(--hover-bg); }
+/* Citations */
+.analysis-citation-text {
+  font-size: 12px; font-weight: 500;
+  color: var(--text-primary); line-height: 1.4;
+}
+.analysis-citation-context {
+  font-size: 11px; color: var(--text-secondary);
+  margin-top: 3px; line-height: 1.4;
+}
+/* Issues */
+.analysis-issue-type {
+  font-size: 9px; font-weight: 700; text-transform: uppercase;
+  padding: 2px 6px; border-radius: 3px;
+}
+.analysis-issue-type.jurisdictional { background: rgba(239,68,68,0.1);   color: #ef4444; }
+.analysis-issue-type.substantive    { background: rgba(99,102,241,0.1);  color: #6366f1; }
+.analysis-issue-type.procedural     { background: rgba(245,158,11,0.1);  color: #f59e0b; }
+.analysis-issue-type.limitation     { background: rgba(236,72,153,0.1);  color: #ec4899; }
+.analysis-issue-type.other          { background: rgba(107,114,128,0.1); color: #6b7280; }
+.analysis-issue-statement {
+  font-size: 12px; font-weight: 500;
+  color: var(--text-primary); line-height: 1.5;
+  margin-bottom: 6px;
+}
+.analysis-issue-positions {
+  display: flex; flex-direction: column; gap: 3px; margin-bottom: 5px;
+}
+.analysis-position {
+  font-size: 11px; color: var(--text-secondary);
+  line-height: 1.4; padding-left: 4px;
+  border-left: 2px solid var(--border);
+}
+.analysis-position span { font-weight: 700; color: var(--text-primary); }
+.analysis-position.pet { border-left-color: #6366f1; }
+.analysis-position.res { border-left-color: #ef4444; }
+.analysis-issue-citations {
+  display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px;
+}
+.analysis-citation-chip {
+  font-size: 10px; padding: 2px 7px;
+  border-radius: 10px;
+  background: var(--hover-bg); color: var(--text-secondary);
+  border: 1px solid var(--border);
+}
+/* Prayers */
+.analysis-interim-badge {
+  font-size: 9px; font-weight: 700;
+  padding: 2px 5px; border-radius: 3px;
+  background: rgba(245,158,11,0.12); color: #f59e0b;
+  letter-spacing: 0.05em;
+}
+.analysis-prayer-basis {
+  font-size: 11px; color: var(--text-secondary);
+  margin-top: 4px; line-height: 1.4;
+}

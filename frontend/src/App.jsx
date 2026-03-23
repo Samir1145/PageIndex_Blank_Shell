@@ -21,6 +21,7 @@ const TreeNode = ({
   annotationDraft, setAnnotationDraft, onAnnotationSave,
 }) => {
   const [isExpanded, setIsExpanded] = useState(true);
+  const [analysisExpanded, setAnalysisExpanded] = useState(false);
   const hasChildren = node.nodes && node.nodes.length > 0;
   const startPage = node.start_index;
   const nodeId = node.node_id;
@@ -132,13 +133,63 @@ const TreeNode = ({
           </div>
         )}
       </div>
-      {node.summary && (
-        <div className="node-summary" style={{
-          paddingLeft: `${level * 20 + 24}px`,
-          maxWidth: `calc(100% - ${level * 20 + 24}px)`
-        }}>
-          <span className="summary-label">Summary:</span>
-          <p>{node.summary}</p>
+      {(node.summary || node.section_type || node.key_facts?.length || node.citations?.length || node.timeline_events?.length) && (
+        <div className="node-analysis" style={{ paddingLeft: `${level * 20 + 24}px` }}>
+          {/* Header row: section type badge + importance + expand toggle */}
+          <div className="node-analysis-header" onClick={() => setAnalysisExpanded(v => !v)}>
+            {node.section_type && node.section_type !== 'other' && (
+              <span className={`node-section-type ${node.section_type}`}>{node.section_type.replace('_', ' ')}</span>
+            )}
+            {node.importance_score != null && (
+              <span className="node-importance" title={`Importance: ${node.importance_score}/10`}>
+                {'●'.repeat(Math.round((node.importance_score / 10) * 5))}{'○'.repeat(5 - Math.round((node.importance_score / 10) * 5))}
+              </span>
+            )}
+            {node.summary && <span className="node-summary-inline">{node.summary}</span>}
+            {(node.key_facts?.length > 0 || node.citations?.length > 0 || node.timeline_events?.length > 0) && (
+              <span className={`node-analysis-chevron ${analysisExpanded ? 'expanded' : ''}`}>›</span>
+            )}
+          </div>
+
+          {/* Expanded detail sections */}
+          {analysisExpanded && (
+            <div className="node-analysis-detail">
+              {node.key_facts?.length > 0 && (
+                <div className="node-analysis-section">
+                  <div className="node-analysis-section-label">Key Facts</div>
+                  <ul className="node-facts-list">
+                    {node.key_facts.map((f, i) => <li key={i}>{f}</li>)}
+                  </ul>
+                </div>
+              )}
+              {node.citations?.length > 0 && (
+                <div className="node-analysis-section">
+                  <div className="node-analysis-section-label">Citations</div>
+                  <div className="node-citations-list">
+                    {node.citations.map((c, i) => (
+                      <div key={i} className="node-citation-item">
+                        <span className={`node-citation-type ${c.type}`}>{c.type}</span>
+                        <span className="node-citation-text">{c.citation}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {node.timeline_events?.length > 0 && (
+                <div className="node-analysis-section">
+                  <div className="node-analysis-section-label">Timeline</div>
+                  <div className="node-timeline-list">
+                    {node.timeline_events.map((e, i) => (
+                      <div key={i} className="node-timeline-item">
+                        <span className="node-timeline-date">{e.date}</span>
+                        <span className="node-timeline-event">{e.event}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -207,6 +258,7 @@ export default function App() {
   const [newCaseTitle, setNewCaseTitle] = useState('');
   const [activeCaseTab, setActiveCaseTab] = useState('setup');
   const [casePdfParty, setCasePdfParty] = useState('petitioner');
+  const [viewCaseDocId, setViewCaseDocId] = useState(null); // case_documents.id of selected doc
   const casePollRef = useRef(null);
 
   // D5: doc column
@@ -216,16 +268,35 @@ export default function App() {
   const [sidebarFocus, setSidebarFocus] = useState({ type: 'doc' });
 
   // NOTES sub-tab (within Mode A)
-  const [docViewMode, setDocViewMode] = useState('index'); // 'index' | 'notes'
+  const [docViewMode, setDocViewMode] = useState('index'); // 'index' | 'notes' | 'analysis'
   const [notesFilter, setNotesFilter] = useState('all');   // 'all' | 'human' | 'agent' | 'flag'
   const [notesGenerating, setNotesGenerating] = useState(false);
   const notesGenPollRef = useRef(null);
+  const [analysisData, setAnalysisData] = useState(null); // { facts, citations, issues, prayers, analysis_status }
+  const [analysisGenerating, setAnalysisGenerating] = useState(false);
+  const analysisGenPollRef = useRef(null);
+  const [analysisSection, setAnalysisSection] = useState('facts'); // active sub-section
   // Add-note form
   const [notesAddOpen, setNotesAddOpen] = useState(false);
   const [notesAddPage, setNotesAddPage] = useState('');
   const [notesAddBody, setNotesAddBody] = useState('');
+  // Panel resize
+  const [contentPanelWidth, setContentPanelWidth] = useState(null); // null = CSS default
+  const resizeDragRef = useRef(null); // { startX, startWidth }
   // PDF highlight on scrollToPage
   const [highlightedPage, setHighlightedPage] = useState(null);
+  // PDF toolbar
+  const [pdfTool, setPdfTool] = useState('cursor'); // 'cursor' | 'highlight' | 'pin'
+  const [highlightColor, setHighlightColor] = useState('yellow');
+  const [pendingPin, setPendingPin] = useState(null); // { page, x_pct, y_pct, formX, formY }
+  const [activePinId, setActivePinId] = useState(null); // which pin tooltip is open
+  const [pinDraft, setPinDraft] = useState('');
+  // Search
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchMatches, setSearchMatches] = useState([]); // [{page, rects:[{x,y,w,h}]}]
+  const [searchMatchIdx, setSearchMatchIdx] = useState(0);
+  const searchInputRef = useRef(null);
   // Annotations for active doc
   const [annotations, setAnnotations] = useState([]);
   const [editingAnnotationNodeId, setEditingAnnotationNodeId] = useState(null);
@@ -234,7 +305,7 @@ export default function App() {
   // Case workspace sidebar
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [docsExpanded, setDocsExpanded] = useState(true);
-  const [caseAgentsPanelExpanded, setCaseAgentsPanelExpanded] = useState(true);
+  const [caseAgentsPanelExpanded, setCaseAgentsPanelExpanded] = useState(false);
   const [editingPartyRole, setEditingPartyRole] = useState(null);
   const [editingPartyNameValue, setEditingPartyNameValue] = useState('');
 
@@ -506,6 +577,7 @@ export default function App() {
     if (cas.id === activeCaseId) { setView('case'); fetchCaseData(cas.id, true); return; }
     setActiveCaseId(cas.id);
     setCasePdfParty('petitioner');
+    setViewCaseDocId(null);
     setSidebarFocus({ type: 'doc' });
     setView('case');
     const data = await fetchCaseData(cas.id, true);
@@ -725,9 +797,12 @@ export default function App() {
     } catch (e) { setError('Download failed: ' + e.message); }
   };
 
-  // D5: fetch full doc details (including tree) when active party doc changes
+  // D5: fetch full doc details (including tree) when active party doc changes.
+  // viewCaseDocId tracks the specific case_document row; falls back to first doc for the party.
   const viewDocId = activeCaseId
-    ? activeCaseData?.documents?.find(d => d.party_role.toLowerCase() === casePdfParty)?.doc_id ?? null
+    ? (activeCaseData?.documents?.find(d => d.id === viewCaseDocId)?.doc_id
+        ?? activeCaseData?.documents?.find(d => d.party_role.toLowerCase() === casePdfParty)?.doc_id
+        ?? null)
     : null;
 
   useEffect(() => {
@@ -742,6 +817,10 @@ export default function App() {
     setNotesAddOpen(false);
     setNotesGenerating(false);
     if (notesGenPollRef.current) { clearInterval(notesGenPollRef.current); notesGenPollRef.current = null; }
+    setAnalysisData(null);
+    setAnalysisGenerating(false);
+    setAnalysisSection('facts');
+    if (analysisGenPollRef.current) { clearInterval(analysisGenPollRef.current); analysisGenPollRef.current = null; }
   }, [viewDocId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // scrollToPage: scroll PDF to page N and pulse highlight
@@ -762,13 +841,151 @@ export default function App() {
       .catch(() => setAnnotations([]));
   }, [viewDocId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const handleResizeMouseDown = useCallback((e) => {
+    e.preventDefault();
+    const contentEl = document.querySelector('.content-panel');
+    const startWidth = contentEl ? contentEl.getBoundingClientRect().width : 380;
+    resizeDragRef.current = { startX: e.clientX, startWidth };
+
+    const onMove = (ev) => {
+      if (!resizeDragRef.current) return;
+      const delta = resizeDragRef.current.startX - ev.clientX; // drag left → wider content
+      const next = Math.max(240, Math.min(700, resizeDragRef.current.startWidth + delta));
+      setContentPanelWidth(next);
+    };
+    const onUp = () => {
+      resizeDragRef.current = null;
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    };
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  }, []);
+
+  // Ctrl+F → open search
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'f') {
+        e.preventDefault();
+        setSearchOpen(true);
+        setTimeout(() => searchInputRef.current?.focus(), 50);
+      }
+      if (e.key === 'Escape') {
+        setSearchOpen(false);
+        setSearchQuery('');
+        setSearchMatches([]);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // Run search: scan react-pdf text layer DOM for query matches
+  const runSearch = useCallback((query) => {
+    if (!query.trim()) { setSearchMatches([]); setSearchMatchIdx(0); return; }
+    const q = query.toLowerCase();
+    const matches = [];
+    document.querySelectorAll('.react-pdf__Page').forEach(pageEl => {
+      const pageNum = parseInt(pageEl.dataset.pageNumber || '0');
+      if (!pageNum) return;
+      const pageRect = pageEl.getBoundingClientRect();
+      if (!pageRect.width) return;
+      pageEl.querySelectorAll('.react-pdf__Page__textContent span').forEach(span => {
+        const text = (span.textContent || '').toLowerCase();
+        if (text.includes(q)) {
+          const r = span.getBoundingClientRect();
+          matches.push({
+            page: pageNum,
+            rects: [{
+              x: (r.left - pageRect.left) / pageRect.width,
+              y: (r.top - pageRect.top) / pageRect.height,
+              w: r.width / pageRect.width,
+              h: r.height / pageRect.height,
+            }],
+          });
+        }
+      });
+    });
+    setSearchMatches(matches);
+    setSearchMatchIdx(0);
+    if (matches.length > 0) scrollToPage(matches[0].page);
+  }, [scrollToPage]);
+
+  // Navigate search matches
+  const goSearchMatch = useCallback((dir) => {
+    setSearchMatchIdx(prev => {
+      const next = (prev + dir + searchMatches.length) % searchMatches.length;
+      if (searchMatches[next]) scrollToPage(searchMatches[next].page);
+      return next;
+    });
+  }, [searchMatches, scrollToPage]);
+
+  // Capture text selection for highlight
+  const handlePdfMouseUp = useCallback((e) => {
+    if (pdfTool !== 'highlight') return;
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.toString().trim()) return;
+    const range = sel.getRangeAt(0);
+    const pageEl = range.commonAncestorContainer?.parentElement?.closest?.('.react-pdf__Page');
+    if (!pageEl) return;
+    const pageNum = parseInt(pageEl.dataset.pageNumber || '0');
+    if (!pageNum || !viewDocId) return;
+    const pageRect = pageEl.getBoundingClientRect();
+    const clientRects = Array.from(range.getClientRects()).filter(r => r.width > 0);
+    if (!clientRects.length) return;
+    const rects = clientRects.map(r => ({
+      x: (r.left - pageRect.left) / pageRect.width,
+      y: (r.top - pageRect.top) / pageRect.height,
+      w: r.width / pageRect.width,
+      h: r.height / pageRect.height,
+    }));
+    const selectedText = sel.toString().trim();
+    sel.removeAllRanges();
+    fetch(`${API}/api/documents/${viewDocId}/highlights`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ page: pageNum, selected_text: selectedText, color: highlightColor, rect_json: JSON.stringify(rects) }),
+    }).then(r => r.json()).then(ann => {
+      setAnnotations(prev => [...prev, ann]);
+    }).catch(() => {});
+  }, [pdfTool, highlightColor, viewDocId]);
+
+  // Place a pin on click
+  const handlePageClick = useCallback((e, pageNum) => {
+    if (pdfTool !== 'pin') return;
+    const pageEl = e.currentTarget.querySelector('.react-pdf__Page') || e.currentTarget;
+    const pageRect = pageEl.getBoundingClientRect();
+    const x_pct = (e.clientX - pageRect.left) / pageRect.width;
+    const y_pct = (e.clientY - pageRect.top) / pageRect.height;
+    setPendingPin({ page: pageNum, x_pct, y_pct, formX: e.clientX, formY: e.clientY });
+    setPinDraft('');
+  }, [pdfTool]);
+
+  // Save pending pin
+  const savePendingPin = useCallback(() => {
+    if (!pendingPin || !viewDocId) return;
+    fetch(`${API}/api/documents/${viewDocId}/pins`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ page: pendingPin.page, body: pinDraft, x_pct: pendingPin.x_pct, y_pct: pendingPin.y_pct }),
+    }).then(r => r.json()).then(ann => {
+      setAnnotations(prev => [...prev, ann]);
+      setPendingPin(null);
+      setPinDraft('');
+    }).catch(() => {});
+  }, [pendingPin, pinDraft, viewDocId]);
+
   const handleAnnotationSave = useCallback(async (nodeId, pageStart, nodeTitle, body) => {
     if (!viewDocId) return;
     try {
       await fetch(`${API}/api/documents/${viewDocId}/annotations`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ node_id: nodeId, page_start: pageStart, node_title: nodeTitle, body }),
+        body: JSON.stringify({ node_id: nodeId, anchor_page: pageStart, anchor_title: nodeTitle, body }),
       });
       const data = await fetch(`${API}/api/documents/${viewDocId}/annotations`).then(r => r.json());
       setAnnotations(data.annotations || []);
@@ -801,6 +1018,40 @@ export default function App() {
       } catch { /* retry */ }
     }, 2000);
   }, [viewDocId, notesGenerating, activeCaseData]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleRunAnalysis = useCallback(async () => {
+    if (!viewDocId || analysisGenerating) return;
+    setAnalysisGenerating(true);
+    try {
+      await fetch(`${API}/api/documents/${viewDocId}/analyse`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: activeCaseData?.case?.model || 'gpt-4o-2024-11-20' }),
+      });
+    } catch { setAnalysisGenerating(false); return; }
+    analysisGenPollRef.current = setInterval(async () => {
+      try {
+        const res = await fetch(`${API}/api/documents/${viewDocId}/analysis`);
+        const data = await res.json();
+        if (data.analysis_status === 'done' || data.analysis_status === 'failed') {
+          clearInterval(analysisGenPollRef.current); analysisGenPollRef.current = null;
+          setAnalysisGenerating(false);
+          if (data.analysis_status === 'done') setAnalysisData(data);
+        }
+      } catch { /* retry */ }
+    }, 2500);
+  }, [viewDocId, analysisGenerating, activeCaseData]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!viewDocId) { setAnalysisData(null); return; }
+    fetch(`${API}/api/documents/${viewDocId}/analysis`)
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (data && data.analysis_status === 'done') setAnalysisData(data);
+        else setAnalysisData(null);
+      })
+      .catch(() => setAnalysisData(null));
+  }, [viewDocId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleAddNote = useCallback(async () => {
     if (!viewDocId || !notesAddBody.trim()) return;
@@ -1198,6 +1449,11 @@ export default function App() {
                           <div className="attach-library-info">
                             <span className="attach-library-name">{doc.original_filename}</span>
                             {dateStr && <span className="attach-library-meta">{dateStr}</span>}
+                            {doc.is_scanned ? (
+                              <span className={`doc-scanned-badge${doc.ocr_status === 'running' ? ' ocr-running' : doc.ocr_status === 'failed' ? ' ocr-failed' : ''}`}>
+                                {doc.ocr_status === 'running' ? 'OCR…' : doc.ocr_status === 'failed' ? 'OCR failed' : 'SCANNED'}
+                              </span>
+                            ) : null}
                           </div>
                           {attachedAs && (
                             <span className={`attach-library-badge ${isAlreadyThisRole ? 'same' : ''}`}>
@@ -1538,13 +1794,18 @@ export default function App() {
                           return (
                             <div
                               key={caseDoc.id}
-                              className={`cws-doc-card ${casePdfParty === role.toLowerCase() ? 'active' : ''}`}
-                              onClick={() => { setCasePdfParty(role.toLowerCase()); setSidebarFocus({ type: 'doc' }); }}
+                              className={`cws-doc-card ${viewCaseDocId === caseDoc.id || (!viewCaseDocId && casePdfParty === role.toLowerCase() && roleDocs[0]?.id === caseDoc.id) ? 'active' : ''}`}
+                              onClick={() => { setCasePdfParty(role.toLowerCase()); setViewCaseDocId(caseDoc.id); setSidebarFocus({ type: 'doc' }); }}
                             >
                               <div className="cws-doc-card-body">
                                 <div className="cws-doc-card-title">{caseDoc.original_filename || 'Document'}</div>
                                 <div className="cws-doc-card-meta">
                                   {[pageCount ? `${pageCount} pages` : null, dateStr, timeStr].filter(Boolean).join(' · ')}
+                                  {caseDoc.is_scanned ? (
+                                    <span className={`doc-scanned-badge${caseDoc.ocr_status === 'running' ? ' ocr-running' : caseDoc.ocr_status === 'failed' ? ' ocr-failed' : ''}`}>
+                                      {caseDoc.ocr_status === 'running' ? 'OCR…' : caseDoc.ocr_status === 'failed' ? 'OCR failed' : 'SCANNED'}
+                                    </span>
+                                  ) : null}
                                 </div>
                               </div>
                               <div className="cws-doc-card-right">
@@ -1674,7 +1935,107 @@ export default function App() {
           )}
         </div>
 
-        <div className="pdf-viewport" ref={pdfContainerRef}>
+        {/* ── PDF Toolbar ── */}
+        <div className="pdf-toolbar">
+          {/* Cursor tool */}
+          <button
+            className={`pdf-tool-btn${pdfTool === 'cursor' ? ' active' : ''}`}
+            onClick={() => setPdfTool('cursor')}
+            title="Cursor (default)"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M4 0 L4 20 L9 15 L13 24 L15.5 23 L11.5 14 L18 14 Z"/></svg>
+          </button>
+
+          <div className="pdf-tool-sep" />
+
+          {/* Highlight tool */}
+          <button
+            className={`pdf-tool-btn${pdfTool === 'highlight' ? ' active' : ''}`}
+            onClick={() => setPdfTool(t => t === 'highlight' ? 'cursor' : 'highlight')}
+            title="Highlight text"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
+            </svg>
+          </button>
+          {pdfTool === 'highlight' && (
+            <div className="pdf-highlight-colors">
+              {[
+                { id: 'yellow', bg: '#fde047' },
+                { id: 'green',  bg: '#86efac' },
+                { id: 'red',    bg: '#fca5a5' },
+                { id: 'blue',   bg: '#93c5fd' },
+              ].map(c => (
+                <button
+                  key={c.id}
+                  className={`pdf-color-swatch${highlightColor === c.id ? ' active' : ''}`}
+                  style={{ background: c.bg }}
+                  onClick={() => setHighlightColor(c.id)}
+                  title={c.id}
+                />
+              ))}
+            </div>
+          )}
+
+          <div className="pdf-tool-sep" />
+
+          {/* Pin / Sticky Note tool */}
+          <button
+            className={`pdf-tool-btn${pdfTool === 'pin' ? ' active' : ''}`}
+            onClick={() => setPdfTool(t => t === 'pin' ? 'cursor' : 'pin')}
+            title="Sticky note"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+            </svg>
+          </button>
+
+          <div className="pdf-tool-flex-gap" />
+
+          {/* Search */}
+          <button
+            className={`pdf-tool-btn${searchOpen ? ' active' : ''}`}
+            onClick={() => { setSearchOpen(v => !v); setTimeout(() => searchInputRef.current?.focus(), 50); }}
+            title="Search text (Ctrl+F)"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            </svg>
+          </button>
+          {searchOpen && (
+            <div className="pdf-search-bar">
+              <input
+                ref={searchInputRef}
+                className="pdf-search-input"
+                placeholder="Search…"
+                value={searchQuery}
+                onChange={e => { setSearchQuery(e.target.value); runSearch(e.target.value); }}
+                onKeyDown={e => {
+                  if (e.key === 'Enter') goSearchMatch(e.shiftKey ? -1 : 1);
+                  if (e.key === 'Escape') { setSearchOpen(false); setSearchQuery(''); setSearchMatches([]); }
+                }}
+              />
+              {searchMatches.length > 0 && (
+                <span className="pdf-search-count">{searchMatchIdx + 1}/{searchMatches.length}</span>
+              )}
+              <button className="pdf-search-nav" onClick={() => goSearchMatch(-1)} title="Previous">
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="15 18 9 12 15 6"/></svg>
+              </button>
+              <button className="pdf-search-nav" onClick={() => goSearchMatch(1)} title="Next">
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+              </button>
+              <button className="pdf-search-nav" onClick={() => { setSearchOpen(false); setSearchQuery(''); setSearchMatches([]); }} title="Close">
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div
+          className={`pdf-viewport${pdfTool === 'highlight' ? ' tool-highlight' : pdfTool === 'pin' ? ' tool-pin' : ''}`}
+          ref={pdfContainerRef}
+          onMouseUp={handlePdfMouseUp}
+        >
           {viewDocId ? (
             <>
               <Document
@@ -1686,21 +2047,95 @@ export default function App() {
                 loading={<div className="pdf-loading"><div className="spinner" /><p>Loading PDF…</p></div>}
                 error={<div className="pdf-error">Failed to load PDF</div>}
               >
-                {numPages && Array.from({ length: numPages }, (_, i) => (
-                  <div
-                    key={i + 1}
-                    className={`pdf-page-wrapper${highlightedPage === i + 1 ? ' pdf-page-highlighted' : ''}`}
-                    data-page-num={i + 1}
-                    ref={el => { pdfPageRefs.current[i + 1] = el; }}
-                  >
-                    <Page
-                      pageNumber={i + 1}
-                      width={pdfWidth || undefined}
-                      renderTextLayer={true}
-                      renderAnnotationLayer={true}
-                    />
-                  </div>
-                ))}
+                {numPages && Array.from({ length: numPages }, (_, i) => {
+                  const pageNum = i + 1;
+                  const pageHighlights = annotations.filter(a => a.annotation_type === 'highlight' && a.anchor_page === pageNum);
+                  const pagePins = annotations.filter(a => a.annotation_type === 'pin' && a.anchor_page === pageNum);
+                  const pageSearchMatches = searchMatches.filter(m => m.page === pageNum);
+                  const HIGHLIGHT_COLORS = { yellow: 'rgba(253,224,71,0.45)', green: 'rgba(134,239,172,0.45)', red: 'rgba(252,165,165,0.45)', blue: 'rgba(147,197,253,0.45)' };
+                  return (
+                    <div
+                      key={pageNum}
+                      className={`pdf-page-wrapper${highlightedPage === pageNum ? ' pdf-page-highlighted' : ''}`}
+                      data-page-num={pageNum}
+                      ref={el => { pdfPageRefs.current[pageNum] = el; }}
+                      onClick={e => handlePageClick(e, pageNum)}
+                    >
+                      <div style={{ position: 'relative', lineHeight: 0, display: 'inline-block', width: '100%' }}>
+                        <Page
+                          pageNumber={pageNum}
+                          width={pdfWidth || undefined}
+                          renderTextLayer={true}
+                          renderAnnotationLayer={true}
+                        />
+                        {/* Highlight overlays */}
+                        {pageHighlights.map(ann => {
+                          let rects = [];
+                          try { rects = JSON.parse(ann.rect_json || '[]'); } catch {}
+                          return rects.map((rect, ri) => (
+                            <div
+                              key={`hl-${ann.id}-${ri}`}
+                              className="pdf-highlight-overlay"
+                              style={{
+                                left: `${rect.x * 100}%`,
+                                top: `${rect.y * 100}%`,
+                                width: `${rect.w * 100}%`,
+                                height: `${rect.h * 100}%`,
+                                background: HIGHLIGHT_COLORS[ann.highlight_color] || HIGHLIGHT_COLORS.yellow,
+                              }}
+                              title={ann.selected_text}
+                              onClick={e => { e.stopPropagation();
+                                if (window.confirm('Delete this highlight?')) {
+                                  fetch(`${API}/api/annotations/${ann.id}`, { method: 'DELETE' }).catch(() => {});
+                                  setAnnotations(prev => prev.filter(a => a.id !== ann.id));
+                                }
+                              }}
+                            />
+                          ));
+                        })}
+                        {/* Search match overlays */}
+                        {pageSearchMatches.map((m, mi) => {
+                          const isActive = searchMatches.indexOf(m) === searchMatchIdx;
+                          return m.rects.map((rect, ri) => (
+                            <div
+                              key={`sm-${mi}-${ri}`}
+                              className={`pdf-search-overlay${isActive ? ' active' : ''}`}
+                              style={{
+                                left: `${rect.x * 100}%`,
+                                top: `${rect.y * 100}%`,
+                                width: `${rect.w * 100}%`,
+                                height: `${rect.h * 100}%`,
+                              }}
+                            />
+                          ));
+                        })}
+                        {/* Pin icons */}
+                        {pagePins.map(pin => (
+                          <div
+                            key={`pin-${pin.id}`}
+                            className={`pdf-pin-icon${activePinId === pin.id ? ' open' : ''}`}
+                            style={{ left: `${pin.x_pct * 100}%`, top: `${pin.y_pct * 100}%` }}
+                            onClick={e => { e.stopPropagation(); setActivePinId(prev => prev === pin.id ? null : pin.id); }}
+                          >
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="#f59e0b" stroke="#d97706" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+                            </svg>
+                            {activePinId === pin.id && (
+                              <div className="pdf-pin-tooltip" onClick={e => e.stopPropagation()}>
+                                <div className="pdf-pin-tooltip-body">{pin.body || <em>No note</em>}</div>
+                                <button className="pdf-pin-delete" onClick={() => {
+                                  fetch(`${API}/api/annotations/${pin.id}`, { method: 'DELETE' }).catch(() => {});
+                                  setAnnotations(prev => prev.filter(a => a.id !== pin.id));
+                                  setActivePinId(null);
+                                }}>Delete</button>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
               </Document>
 
               {numPages && (
@@ -1722,12 +2157,39 @@ export default function App() {
             </div>
           )}
         </div>
+
+        {/* Pending pin input form */}
+        {pendingPin && (
+          <div
+            className="pdf-pin-form"
+            style={{ top: pendingPin.formY, left: Math.min(pendingPin.formX, window.innerWidth - 260) }}
+          >
+            <div className="pdf-pin-form-header">Add sticky note</div>
+            <textarea
+              className="pdf-pin-form-textarea"
+              autoFocus
+              placeholder="Type your note…"
+              value={pinDraft}
+              onChange={e => setPinDraft(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); savePendingPin(); } if (e.key === 'Escape') { setPendingPin(null); setPinDraft(''); } }}
+              rows={3}
+            />
+            <div className="pdf-pin-form-actions">
+              <button className="pdf-pin-save-btn" onClick={savePendingPin}>Save</button>
+              <button className="pdf-pin-cancel-btn" onClick={() => { setPendingPin(null); setPinDraft(''); }}>Cancel</button>
+            </div>
+          </div>
+        )}
+
       </div>
+
+      {/* Resize handle between PDF panel and content panel */}
+      <div className="panel-resize-handle" onMouseDown={handleResizeMouseDown} />
 
       {/* ================================================================
           CONTENT PANEL — Mode A: tree+notes  /  Mode B: agent output
           ================================================================ */}
-      <div className="content-panel">
+      <div className="content-panel" style={contentPanelWidth ? { width: contentPanelWidth, flex: 'none' } : undefined}>
         {activeCaseId && activeCaseData && (() => {
           const cStatus = activeCaseData.case.status;
           const petName = activeCaseData.case.petitioner_name || 'Petitioner';
@@ -1742,6 +2204,7 @@ export default function App() {
                   <div className="cp-doc-tabs">
                     <button className={`cp-doc-tab ${docViewMode === 'index' ? 'active' : ''}`} onClick={() => setDocViewMode('index')}>INDEX</button>
                     <button className={`cp-doc-tab ${docViewMode === 'notes' ? 'active' : ''}`} onClick={() => setDocViewMode('notes')}>NOTES</button>
+                    <button className={`cp-doc-tab ${docViewMode === 'analysis' ? 'active' : ''}`} onClick={() => setDocViewMode('analysis')}>ANALYSIS</button>
                   </div>
                 ) : (
                   <div className="cp-mode-badge">{activeCaseTab.replace(/_/g, ' ').toUpperCase()}</div>
@@ -1796,7 +2259,7 @@ export default function App() {
                         ))}
                       </div>
                     )
-                  ) : (
+                  ) : docViewMode === 'notes' ? (
                     /* ── NOTES tab ── */
                     (() => {
                       const humanNotes = annotations.filter(a => (a.source || 'human') === 'human');
@@ -1937,6 +2400,136 @@ export default function App() {
                         </div>
                       );
                     })()
+                  ) : (
+                    /* ── ANALYSIS tab ── */
+                    <div className="analysis-view">
+                      {!analysisData && !analysisGenerating && (
+                        <div className="analysis-empty">
+                          <p>Extract facts, citations, issues, and prayers from this document using 4 specialised AI passes.</p>
+                          <button className="analysis-run-btn" onClick={handleRunAnalysis}>
+                            &#9654; Run Analysis
+                          </button>
+                        </div>
+                      )}
+                      {analysisGenerating && (
+                        <div className="analysis-generating">
+                          <span className="spinner-sm" /> Running 4-pass analysis…
+                          <div className="analysis-passes">
+                            <span>Pass 1: Facts</span>
+                            <span>Pass 2: Citations</span>
+                            <span>Pass 3: Issues</span>
+                            <span>Pass 4: Prayers</span>
+                          </div>
+                        </div>
+                      )}
+                      {analysisData && (
+                        <>
+                          <div className="analysis-nav">
+                            {[
+                              { id: 'facts',     label: 'Facts',     count: analysisData.facts?.length },
+                              { id: 'citations', label: 'Citations', count: analysisData.citations?.length },
+                              { id: 'issues',    label: 'Issues',    count: analysisData.issues?.length },
+                              { id: 'prayers',   label: 'Prayers',   count: analysisData.prayers?.length },
+                            ].map(s => (
+                              <button
+                                key={s.id}
+                                className={`analysis-nav-btn${analysisSection === s.id ? ' active' : ''}`}
+                                onClick={() => setAnalysisSection(s.id)}
+                              >
+                                {s.label}
+                                {s.count > 0 && <span className="analysis-nav-count">{s.count}</span>}
+                              </button>
+                            ))}
+                            <button className="analysis-rerun-btn" onClick={handleRunAnalysis} title="Re-run analysis">&#8635;</button>
+                          </div>
+
+                          {/* Facts */}
+                          {analysisSection === 'facts' && (
+                            <div className="analysis-list">
+                              {(analysisData.facts || []).map((f, i) => (
+                                <div key={i} className="analysis-fact-card">
+                                  <div className="analysis-card-header">
+                                    <span className={`analysis-party-badge ${(f.party||'General').toLowerCase()}`}>{f.party || 'General'}</span>
+                                    {f.page_index && (
+                                      <button className="analysis-page-pill" onClick={() => scrollToPage(f.page_index)}>p.{f.page_index}</button>
+                                    )}
+                                  </div>
+                                  <div className="analysis-card-body">{f.statement}</div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {/* Citations */}
+                          {analysisSection === 'citations' && (
+                            <div className="analysis-list">
+                              {(analysisData.citations || []).map((c, i) => (
+                                <div key={i} className="analysis-citation-card">
+                                  <div className="analysis-card-header">
+                                    <span className={`analysis-type-badge ${c.type}`}>{c.type}</span>
+                                    {c.page_index && (
+                                      <button className="analysis-page-pill" onClick={() => scrollToPage(c.page_index)}>p.{c.page_index}</button>
+                                    )}
+                                  </div>
+                                  <div className="analysis-citation-text">{c.citation}</div>
+                                  {c.context && <div className="analysis-citation-context">{c.context}</div>}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {/* Issues */}
+                          {analysisSection === 'issues' && (
+                            <div className="analysis-list">
+                              {(analysisData.issues || []).map((iss, i) => (
+                                <div key={i} className="analysis-issue-card">
+                                  <div className="analysis-card-header">
+                                    <span className={`analysis-issue-type ${iss.issue_type}`}>{iss.issue_type}</span>
+                                  </div>
+                                  <div className="analysis-issue-statement">{iss.issue_statement}</div>
+                                  {(iss.petitioner_position || iss.respondent_position) && (
+                                    <div className="analysis-issue-positions">
+                                      {iss.petitioner_position && (
+                                        <div className="analysis-position pet"><span>P:</span> {iss.petitioner_position}</div>
+                                      )}
+                                      {iss.respondent_position && (
+                                        <div className="analysis-position res"><span>R:</span> {iss.respondent_position}</div>
+                                      )}
+                                    </div>
+                                  )}
+                                  {iss.supporting_citations?.length > 0 && (
+                                    <div className="analysis-issue-citations">
+                                      {iss.supporting_citations.map((c, j) => (
+                                        <span key={j} className="analysis-citation-chip">{c}</span>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {/* Prayers */}
+                          {analysisSection === 'prayers' && (
+                            <div className="analysis-list">
+                              {(analysisData.prayers || []).map((p, i) => (
+                                <div key={i} className={`analysis-prayer-card${p.interim ? ' interim' : ''}`}>
+                                  <div className="analysis-card-header">
+                                    <span className="analysis-party-badge petitioner">{p.party || 'Petitioner'}</span>
+                                    {p.interim && <span className="analysis-interim-badge">INTERIM</span>}
+                                    {p.page_index && (
+                                      <button className="analysis-page-pill" onClick={() => scrollToPage(p.page_index)}>p.{p.page_index}</button>
+                                    )}
+                                  </div>
+                                  <div className="analysis-card-body">{p.relief_sought}</div>
+                                  {p.legal_basis && <div className="analysis-prayer-basis">{p.legal_basis}</div>}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
                   )
                 ) : (
                   /* ── Mode B: agent output ── */
@@ -1944,9 +2537,10 @@ export default function App() {
 
                     {/* ─── Setup Tab ─── */}
                     {activeCaseTab === 'setup' && (() => {
-                      const petDoc = activeCaseData.documents?.find(d => d.party_role === 'Petitioner');
-                      const resDoc = activeCaseData.documents?.find(d => d.party_role === 'Respondent');
-                      const canRunClerk = petDoc && resDoc && statusRank(cStatus) < statusRank('clerk_running');
+                      const allDocs = activeCaseData.documents || [];
+                      const petDocs = allDocs.filter(d => d.party_role === 'Petitioner');
+                      const resDocs = allDocs.filter(d => d.party_role === 'Respondent');
+                      const canRunClerk = petDocs.length > 0 && resDocs.length > 0 && statusRank(cStatus) < statusRank('clerk_running');
                       return (
                         <div className="case-setup-panel">
                           <div className="case-setup-meta">
@@ -1954,20 +2548,20 @@ export default function App() {
                             <div className="case-setup-model">{activeCaseData.case.model}</div>
                           </div>
                           {[
-                            { role: 'Petitioner', doc: petDoc },
-                            { role: 'Respondent', doc: resDoc },
-                          ].map(({ role, doc }) => (
+                            { role: 'Petitioner', docs: petDocs },
+                            { role: 'Respondent', docs: resDocs },
+                          ].map(({ role, docs }) => (
                             <div key={role} className="case-party-slot">
                               <div className="case-party-role">{role}</div>
-                              {doc ? (
-                                <div className="case-party-doc-attached">
+                              {docs.length > 0 ? docs.map(doc => (
+                                <div key={doc.id} className="case-party-doc-attached">
                                   <span className={`case-clerk-status ${doc.clerk_status}`}>{doc.clerk_status}</span>
                                   <span className="case-party-doc-name">
                                     {documents.find(d => d.id === doc.doc_id)?.original_filename || `Doc #${doc.doc_id}`}
                                   </span>
                                   <span className="case-party-doc-type">{doc.document_type}</span>
                                 </div>
-                              ) : (
+                              )) : (
                                 <div className="case-party-attach">
                                   <select
                                     className="case-doc-select"
@@ -2056,19 +2650,24 @@ export default function App() {
                           </div>
                         );
                       };
-                      const petDoc = activeCaseData.documents?.find(d => d.party_role === 'Petitioner');
-                      const resDoc = activeCaseData.documents?.find(d => d.party_role === 'Respondent');
+                      const allDocs = activeCaseData.documents || [];
+                      const petDocs = allDocs.filter(d => d.party_role === 'Petitioner');
+                      const resDocs = allDocs.filter(d => d.party_role === 'Respondent');
                       const canRunVerifier = cStatus === 'clerk_done';
                       return (
                         <div className="clerk-panel">
                           <div className="clerk-columns">
                             <div className="clerk-column">
                               <div className="clerk-column-header petitioner">Petitioner</div>
-                              {renderSubmission(petDoc)}
+                              {petDocs.length === 0
+                                ? <div className="case-clerk-empty">No document attached for this party.</div>
+                                : petDocs.map(cd => <div key={cd.id}>{renderSubmission(cd)}</div>)}
                             </div>
                             <div className="clerk-column">
                               <div className="clerk-column-header respondent">Respondent</div>
-                              {renderSubmission(resDoc)}
+                              {resDocs.length === 0
+                                ? <div className="case-clerk-empty">No document attached for this party.</div>
+                                : resDocs.map(cd => <div key={cd.id}>{renderSubmission(cd)}</div>)}
                             </div>
                           </div>
                           {canRunVerifier && (
@@ -2088,8 +2687,8 @@ export default function App() {
                     {/* ─── Verifier Tab ─── */}
                     {activeCaseTab === 'verifier' && (() => {
                       const docs = activeCaseData.documents || [];
-                      const petDoc = docs.find(d => d.party_role === 'Petitioner');
-                      const resDoc = docs.find(d => d.party_role === 'Respondent');
+                      const petDocs = docs.filter(d => d.party_role === 'Petitioner');
+                      const resDocs = docs.filter(d => d.party_role === 'Respondent');
                       const canRunRegistrar = cStatus === 'verifier_done';
                       const renderAudit = (cd) => {
                         if (!cd) return <div className="case-clerk-empty">No document attached.</div>;
@@ -2144,11 +2743,15 @@ export default function App() {
                           <div className="clerk-columns">
                             <div className="clerk-column">
                               <div className="clerk-column-header petitioner">Petitioner</div>
-                              {renderAudit(petDoc)}
+                              {petDocs.length === 0
+                                ? <div className="case-clerk-empty">No document attached.</div>
+                                : petDocs.map(cd => <div key={cd.id}>{renderAudit(cd)}</div>)}
                             </div>
                             <div className="clerk-column">
                               <div className="clerk-column-header respondent">Respondent</div>
-                              {renderAudit(resDoc)}
+                              {resDocs.length === 0
+                                ? <div className="case-clerk-empty">No document attached.</div>
+                                : resDocs.map(cd => <div key={cd.id}>{renderAudit(cd)}</div>)}
                             </div>
                           </div>
 

@@ -337,19 +337,33 @@ def process_document(doc_id: int, file_path: str):
                             f'toc_check={opt.toc_check_page_num}  '
                             f'max_pages_per_node={opt.max_page_num_each_node}')
 
-        # Detect image-based PDFs before starting — gives the user an early warning
+        # ── Step 1: Detect scan + extract page texts (once, shared by indexer + page store) ──
+        from pageindex.ocr import is_image_based, extract_pages as ocr_extract_pages
+        _scanned = False
         try:
-            from pageindex.docling_ocr import is_image_based
-            if is_image_based(file_path):
-                _push_log('info', f'[doc:{doc_id}] 🔍 Image-based PDF detected (no selectable text) — OCR (ocrmypdf/Tesseract) will run automatically')
-            else:
-                _push_log('debug', f'[doc:{doc_id}] Selectable text found — standard extraction will be used')
+            _scanned = is_image_based(file_path)
         except Exception:
-            pass  # detection is best-effort, don't block processing
+            pass
+
+        if _scanned:
+            _push_log('info', f'[doc:{doc_id}] 🔍 Scanned PDF detected — running OCR (Tesseract + vision fallback)…')
+            db.update_document_scan_status(doc_id, True, 'running')
+            try:
+                page_list = ocr_extract_pages(file_path)
+                db.update_document_scan_status(doc_id, True, 'done')
+                _push_log('info', f'[doc:{doc_id}] ✓ OCR complete — {len(page_list)} pages extracted')
+            except Exception as ocr_err:
+                db.update_document_scan_status(doc_id, True, 'failed')
+                _push_log('error', f'[doc:{doc_id}] ✗ OCR failed: {ocr_err} — falling back to empty text')
+                page_list = [('', 0)] * (db.get_document(doc_id).get('page_count') or 1)
+        else:
+            _push_log('debug', f'[doc:{doc_id}] Native text PDF — standard extraction')
+            db.update_document_scan_status(doc_id, False, None)
+            page_list = get_page_tokens(file_path)
 
         _push_log('info', f'[doc:{doc_id}] Running PageIndex on "{filename}"...')
         t_pi = time.perf_counter()
-        result = page_index_main(file_path, opt)
+        result = page_index_main(file_path, opt, page_list=page_list)
         pi_ms = (time.perf_counter() - t_pi) * 1000
         _push_log('info', f'[doc:{doc_id}] PageIndex finished in {pi_ms:.0f}ms')
 
@@ -394,9 +408,8 @@ def process_document(doc_id: int, file_path: str):
         db.update_document_status(doc_id, 'done', page_count=page_count, processed_at=_utcnow())
         db.cache_put(doc_id, result)
 
-        # Store extracted page texts so the Text tab can serve them from DB
-        _push_log('debug', f'[doc:{doc_id}] Storing page texts ({page_count} pages)...')
-        page_list = get_page_tokens(file_path)
+        # Store extracted page texts (reuse already-extracted page_list — no second OCR pass)
+        _push_log('debug', f'[doc:{doc_id}] Storing page texts ({len(page_list)} pages)...')
         db.save_page_texts(doc_id, [text for text, _ in page_list])
         _push_log('debug', f'[doc:{doc_id}] Page texts stored')
 
@@ -510,6 +523,7 @@ def get_document_status(doc_id):
     doc = db.get_document(doc_id)
     if not doc:
         return jsonify({'error': 'Not found'}), 404
+    analysis_row = db.get_document_analysis(doc_id)
     return jsonify({
         'id': doc_id,
         'status': doc['status'],
@@ -517,6 +531,7 @@ def get_document_status(doc_id):
         'error_message': doc['error_message'],
         'processed_at': doc['processed_at'],
         'notes_status': doc.get('notes_status', 'pending'),
+        'analysis_status': analysis_row.get('analysis_status', 'pending') if analysis_row else 'pending',
     })
 
 
@@ -810,6 +825,36 @@ def delete_annotation(ann_id):
     return '', 204
 
 
+@app.route('/api/documents/<int:doc_id>/highlights', methods=['POST'])
+def create_highlight(doc_id):
+    if not db.get_document(doc_id):
+        return jsonify({'error': 'Not found'}), 404
+    data = request.get_json(force=True)
+    page = data.get('page')
+    selected_text = (data.get('selected_text') or '').strip()
+    color = data.get('color', 'yellow')
+    rect_json = data.get('rect_json', '[]')
+    if not page or not selected_text:
+        return jsonify({'error': 'page and selected_text required'}), 400
+    ann = db.save_highlight_annotation(doc_id, int(page), selected_text, color, rect_json)
+    return jsonify(ann), 201
+
+
+@app.route('/api/documents/<int:doc_id>/pins', methods=['POST'])
+def create_pin(doc_id):
+    if not db.get_document(doc_id):
+        return jsonify({'error': 'Not found'}), 404
+    data = request.get_json(force=True)
+    page = data.get('page')
+    body = (data.get('body') or '').strip()
+    x_pct = data.get('x_pct', 0.5)
+    y_pct = data.get('y_pct', 0.5)
+    if not page:
+        return jsonify({'error': 'page required'}), 400
+    ann = db.save_pin_annotation(doc_id, int(page), body, float(x_pct), float(y_pct))
+    return jsonify(ann), 201
+
+
 # ---------------------------------------------------------------------------
 # Note Builder Agent
 # ---------------------------------------------------------------------------
@@ -870,6 +915,130 @@ def generate_notes(doc_id):
         daemon=True,
     ).start()
     return jsonify({'status': 'generating'}), 202
+
+
+# ---------------------------------------------------------------------------
+# Document Analysis (Option B — 4 specialised passes)
+# ---------------------------------------------------------------------------
+
+def _run_document_analysis_thread(doc_id: int, model: str):
+    """Background thread: run 4-pass document analysis and persist results."""
+    from concurrent.futures import ThreadPoolExecutor
+    from pageindex.agents import (
+        run_facts_extractor, run_citations_extractor,
+        run_issues_extractor, run_prayers_extractor,
+    )
+
+    try:
+        _push_log('info', f'[analysis] doc:{doc_id} Starting document analysis (4 passes)')
+        db.update_analysis_status(doc_id, 'running')
+
+        doc_text = db.get_all_page_texts(doc_id)
+        if not doc_text.strip():
+            raise ValueError("No page text available — document may not be fully indexed yet")
+
+        # Pass 1 (Facts) + Pass 2 (Citations) — run in parallel
+        _push_log('info', f'[analysis] doc:{doc_id} Pass 1+2: Facts + Citations (parallel)')
+        facts_result = citations_result = None
+
+        def _run_facts():
+            return run_facts_extractor(model=model, document_text=doc_text)
+
+        def _run_citations():
+            return run_citations_extractor(model=model, document_text=doc_text)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            f_facts = pool.submit(_run_facts)
+            f_citations = pool.submit(_run_citations)
+            facts_result = f_facts.result()
+            citations_result = f_citations.result()
+
+        _push_log('info', f'[analysis] doc:{doc_id} Pass 1 done: {len(facts_result.facts)} facts | Pass 2 done: {len(citations_result.citations)} citations')
+
+        # Pass 3 — Issues (needs facts + citations)
+        _push_log('info', f'[analysis] doc:{doc_id} Pass 3: Issues')
+        issues_result = run_issues_extractor(
+            model=model,
+            document_text=doc_text,
+            facts=[f.model_dump() for f in facts_result.facts],
+            citations=[c.model_dump() for c in citations_result.citations],
+        )
+        _push_log('info', f'[analysis] doc:{doc_id} Pass 3 done: {len(issues_result.issues)} issues')
+
+        # Pass 4 — Prayers (needs issues)
+        _push_log('info', f'[analysis] doc:{doc_id} Pass 4: Prayers')
+        prayers_result = run_prayers_extractor(
+            model=model,
+            document_text=doc_text,
+            issues=[i.model_dump() for i in issues_result.issues],
+        )
+        _push_log('info', f'[analysis] doc:{doc_id} Pass 4 done: {len(prayers_result.prayers)} prayers')
+
+        db.save_document_analysis(
+            doc_id,
+            facts_json=facts_result.model_dump_json(),
+            citations_json=citations_result.model_dump_json(),
+            issues_json=issues_result.model_dump_json(),
+            prayers_json=prayers_result.model_dump_json(),
+        )
+        _push_log('info', f'[analysis] doc:{doc_id} Analysis complete')
+
+    except Exception as e:
+        import traceback
+        _push_log('error', f'[analysis] doc:{doc_id} Failed: {e}')
+        _push_log('error', traceback.format_exc())
+        db.update_analysis_status(doc_id, 'failed')
+
+
+@app.route('/api/documents/<int:doc_id>/analyse', methods=['POST'])
+def run_document_analysis(doc_id):
+    doc = db.get_document(doc_id)
+    if not doc:
+        return jsonify({'error': 'Not found'}), 404
+    if doc['status'] != 'done':
+        return jsonify({'error': 'Document not yet indexed'}), 409
+    existing = db.get_document_analysis(doc_id)
+    if existing and existing.get('analysis_status') == 'running':
+        return jsonify({'error': 'Analysis already running'}), 409
+    data = request.get_json(force=True) or {}
+    model = data.get('model') or 'gpt-4o-2024-11-20'
+    threading.Thread(
+        target=_run_document_analysis_thread,
+        args=(doc_id, model),
+        daemon=True,
+    ).start()
+    return jsonify({'status': 'running'}), 202
+
+
+@app.route('/api/documents/<int:doc_id>/analysis', methods=['GET'])
+def get_document_analysis(doc_id):
+    import json as _json
+    if not db.get_document(doc_id):
+        return jsonify({'error': 'Not found'}), 404
+    row = db.get_document_analysis(doc_id)
+    if not row:
+        return jsonify({'analysis_status': 'pending', 'facts': [], 'citations': [], 'issues': [], 'prayers': []})
+
+    def _parse(field):
+        raw = row.get(field)
+        if not raw:
+            return []
+        try:
+            parsed = _json.loads(raw)
+            # Each result is wrapped: {"facts": [...]} or {"citations": [...]} etc.
+            key = list(parsed.keys())[0] if isinstance(parsed, dict) else None
+            return parsed[key] if key else parsed
+        except Exception:
+            return []
+
+    return jsonify({
+        'analysis_status': row.get('analysis_status', 'pending'),
+        'analysed_at': row.get('analysed_at'),
+        'facts':     _parse('facts_json'),
+        'citations': _parse('citations_json'),
+        'issues':    _parse('issues_json'),
+        'prayers':   _parse('prayers_json'),
+    })
 
 
 @app.route('/api/documents/<int:doc_id>', methods=['DELETE'])

@@ -113,6 +113,19 @@ CREATE TABLE IF NOT EXISTS document_pages (
 
 CREATE INDEX IF NOT EXISTS idx_document_pages_doc ON document_pages(doc_id);
 
+CREATE TABLE IF NOT EXISTS document_analysis (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_id           INTEGER NOT NULL UNIQUE REFERENCES documents(id) ON DELETE CASCADE,
+    facts_json       TEXT,
+    citations_json   TEXT,
+    issues_json      TEXT,
+    prayers_json     TEXT,
+    analysis_status  TEXT NOT NULL DEFAULT 'pending',
+    analysed_at      TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_document_analysis_doc ON document_analysis(doc_id);
+
 CREATE TABLE IF NOT EXISTS annotations (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     doc_id       INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
@@ -213,6 +226,34 @@ _MIGRATIONS = [
     "ALTER TABLE annotations ADD COLUMN severity TEXT",
     # Note Builder status on documents (pending | generating | done | failed)
     "ALTER TABLE documents ADD COLUMN notes_status TEXT NOT NULL DEFAULT 'pending'",
+    # Scanned PDF detection + OCR tracking
+    "ALTER TABLE documents ADD COLUMN is_scanned INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE documents ADD COLUMN ocr_status TEXT",
+    # Highlight / pin annotation columns
+    "ALTER TABLE annotations ADD COLUMN annotation_type TEXT NOT NULL DEFAULT 'note'",
+    "ALTER TABLE annotations ADD COLUMN highlight_color TEXT",
+    "ALTER TABLE annotations ADD COLUMN x_pct REAL",
+    "ALTER TABLE annotations ADD COLUMN y_pct REAL",
+    "ALTER TABLE annotations ADD COLUMN selected_text TEXT",
+    "ALTER TABLE annotations ADD COLUMN rect_json TEXT",
+    # Richer NodeAnalysis fields on tree_nodes
+    "ALTER TABLE tree_nodes ADD COLUMN section_type TEXT",
+    "ALTER TABLE tree_nodes ADD COLUMN importance_score INTEGER",
+    "ALTER TABLE tree_nodes ADD COLUMN key_facts_json TEXT",
+    "ALTER TABLE tree_nodes ADD COLUMN citations_json TEXT",
+    "ALTER TABLE tree_nodes ADD COLUMN timeline_json TEXT",
+    # Document Analysis (Option B — 4-pass extraction) — create table for existing DBs
+    """CREATE TABLE IF NOT EXISTS document_analysis (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_id           INTEGER NOT NULL UNIQUE REFERENCES documents(id) ON DELETE CASCADE,
+    facts_json       TEXT,
+    citations_json   TEXT,
+    issues_json      TEXT,
+    prayers_json     TEXT,
+    analysis_status  TEXT NOT NULL DEFAULT 'pending',
+    analysed_at      TEXT
+)""",
+    "CREATE INDEX IF NOT EXISTS idx_document_analysis_doc ON document_analysis(doc_id)",
 ]
 
 
@@ -429,6 +470,15 @@ def update_document_status(doc_id, status, error_message=None, page_count=None, 
     log.info("Document status updated | doc_id=%s | new_status=%s", doc_id, status)
 
 
+def update_document_scan_status(doc_id: int, is_scanned: bool, ocr_status: str | None = None):
+    """Store scan detection result and OCR processing status on the document row."""
+    with get_db() as conn:
+        conn.execute(
+            "UPDATE documents SET is_scanned = ?, ocr_status = ? WHERE id = ?",
+            (1 if is_scanned else 0, ocr_status, doc_id),
+        )
+
+
 def delete_document(doc_id):
     """Delete DB record (cascade handles trees/nodes/logs). Caller removes file."""
     log.info("Deleting document record | doc_id=%s (cascade: trees, nodes, access_log)", doc_id)
@@ -514,8 +564,9 @@ def flatten_and_insert_nodes(doc_id, tree_id, structure):
         conn.executemany(
             """INSERT INTO tree_nodes
                (doc_id, tree_id, node_id, parent_node_id, title, summary,
-                start_page, end_page, level, path)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                start_page, end_page, level, path,
+                section_type, importance_score, key_facts_json, citations_json, timeline_json)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             rows
         )
 
@@ -527,6 +578,7 @@ def flatten_and_insert_nodes(doc_id, tree_id, structure):
 
 
 def _walk(nodes, doc_id, tree_id, parent_node_id, level, path_prefix, rows):
+    import json as _json
     for i, node in enumerate(nodes):
         path = f"{path_prefix}{i}"
         rows.append((
@@ -540,6 +592,11 @@ def _walk(nodes, doc_id, tree_id, parent_node_id, level, path_prefix, rows):
             node.get('end_index'),
             level,
             path,
+            node.get('section_type'),
+            node.get('importance_score'),
+            _json.dumps(node['key_facts'])       if node.get('key_facts')        else None,
+            _json.dumps(node['citations'])       if node.get('citations')        else None,
+            _json.dumps(node['timeline_events']) if node.get('timeline_events')  else None,
         ))
         children = node.get('nodes', [])
         if children:
@@ -719,6 +776,49 @@ def update_notes_status(doc_id: int, status: str):
         conn.execute("UPDATE documents SET notes_status = ? WHERE id = ?", (status, doc_id))
 
 
+def get_document_analysis(doc_id: int) -> dict | None:
+    """Return the document_analysis row for a document, or None."""
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT * FROM document_analysis WHERE doc_id = ?", (doc_id,)
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def save_document_analysis(
+    doc_id: int,
+    facts_json: str,
+    citations_json: str,
+    issues_json: str,
+    prayers_json: str,
+) -> None:
+    """Upsert the full analysis result for a document."""
+    with get_db() as conn:
+        conn.execute(
+            """INSERT INTO document_analysis (doc_id, facts_json, citations_json, issues_json, prayers_json, analysis_status, analysed_at)
+               VALUES (?, ?, ?, ?, ?, 'done', strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+               ON CONFLICT(doc_id) DO UPDATE SET
+                 facts_json=excluded.facts_json,
+                 citations_json=excluded.citations_json,
+                 issues_json=excluded.issues_json,
+                 prayers_json=excluded.prayers_json,
+                 analysis_status='done',
+                 analysed_at=excluded.analysed_at""",
+            (doc_id, facts_json, citations_json, issues_json, prayers_json)
+        )
+
+
+def update_analysis_status(doc_id: int, status: str) -> None:
+    """Set analysis_status on document_analysis row, creating it if missing."""
+    with get_db() as conn:
+        conn.execute(
+            """INSERT INTO document_analysis (doc_id, analysis_status)
+               VALUES (?, ?)
+               ON CONFLICT(doc_id) DO UPDATE SET analysis_status=excluded.analysis_status""",
+            (doc_id, status)
+        )
+
+
 def get_all_page_texts(doc_id: int) -> str:
     """Return all page texts for a document concatenated with page markers."""
     with get_db() as conn:
@@ -741,6 +841,36 @@ def get_annotations(doc_id: int) -> list:
             (doc_id,)
         ).fetchall()
         return [dict(r) for r in rows]
+
+
+def save_highlight_annotation(doc_id: int, page: int, selected_text: str, color: str, rect_json: str) -> dict:
+    """Insert a text-highlight annotation (not upserted — multiple highlights per page allowed)."""
+    node_id = f"highlight-{page}-{int(__import__('time').time()*1000)}"
+    with get_db() as conn:
+        cur = conn.execute(
+            """INSERT INTO annotations
+               (doc_id, node_id, anchor_page, anchor_title, anchor_path, body,
+                source, annotation_type, highlight_color, selected_text, rect_json)
+               VALUES (?, ?, ?, ?, '', ?, 'human', 'highlight', ?, ?, ?)""",
+            (doc_id, node_id, page, f"Page {page}", selected_text, color, selected_text, rect_json)
+        )
+        row = conn.execute("SELECT * FROM annotations WHERE id = ?", (cur.lastrowid,)).fetchone()
+        return dict(row)
+
+
+def save_pin_annotation(doc_id: int, page: int, body: str, x_pct: float, y_pct: float) -> dict:
+    """Insert a sticky-note pin annotation."""
+    node_id = f"pin-{page}-{int(__import__('time').time()*1000)}"
+    with get_db() as conn:
+        cur = conn.execute(
+            """INSERT INTO annotations
+               (doc_id, node_id, anchor_page, anchor_title, anchor_path, body,
+                source, annotation_type, x_pct, y_pct)
+               VALUES (?, ?, ?, ?, '', ?, 'human', 'pin', ?, ?)""",
+            (doc_id, node_id, page, f"Page {page}", body, x_pct, y_pct)
+        )
+        row = conn.execute("SELECT * FROM annotations WHERE id = ?", (cur.lastrowid,)).fetchone()
+        return dict(row)
 
 
 def delete_annotation(annotation_id: int):
