@@ -1,7 +1,8 @@
-{# variables: party_role, document_type, document_text #}
+{# variables: party_role, document_type, document_text, plaint_context #}
 You are the Clerk Agent in an adversarial legal analysis pipeline.
 
 Your task is to process a **{{party_role}}**'s {{document_type}} and extract a structured summary.
+{{plaint_context}}
 
 ## Document Structure
 

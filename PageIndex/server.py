@@ -581,13 +581,8 @@ def upload_document():
         page_count=page_count,
     )
     _push_log('info', f'[upload] ✓ Registered "{pdf_file.filename}" as doc:{doc["id"]} '
-                       f'({file_size // 1024} KB) — auto-triggering PageIndex')
-    threading.Thread(
-        target=process_document,
-        args=(doc['id'], str(file_path)),
-        daemon=True,
-    ).start()
-    return jsonify({'id': doc['id'], 'status': 'processing',
+                       f'({file_size // 1024} KB) — ready for processing')
+    return jsonify({'id': doc['id'], 'status': 'pending',
                     'original_filename': pdf_file.filename,
                     'folder_id': folder_id}), 202
 
@@ -617,7 +612,7 @@ def cancel_processing(doc_id):
     doc = db.get_document(doc_id)
     if not doc:
         return jsonify({'error': 'Not found'}), 404
-    if doc['status'] != 'processing':
+    if doc['status'] not in ('processing', 'parsing', 'structuring'):
         _push_log('warn', f'[cancel] doc:{doc_id} is not processing (status={doc["status"]}) — ignoring')
         return jsonify({'error': 'Not processing'}), 409
     _push_log('info', f'[cancel] Cancel requested for doc:{doc_id} "{doc["original_filename"]}"')
@@ -625,12 +620,158 @@ def cancel_processing(doc_id):
         flag = _cancel_flags.get(doc_id)
     if flag:
         flag.set()
-        _push_log('info', f'[cancel] Cancel flag set for doc:{doc_id} — will revert to pending after current LLM call')
+        _push_log('info', f'[cancel] Cancel flag set for doc:{doc_id} — will revert after current LLM call')
     else:
-        # Thread hasn't registered yet or already finished — just revert status directly
-        db.update_document_status(doc_id, 'pending')
-        _push_log('info', f'[cancel] doc:{doc_id} reverted to pending directly (no active flag)')
+        revert = 'parsed' if doc['status'] == 'structuring' else 'pending'
+        db.update_document_status(doc_id, revert)
+        _push_log('info', f'[cancel] doc:{doc_id} reverted to {revert} directly (no active flag)')
     return jsonify({'id': doc_id, 'status': 'pending'}), 200
+
+
+# ---------------------------------------------------------------------------
+# Step-based processing: /run/parse  and  /run/structure
+# ---------------------------------------------------------------------------
+
+def _parse_document(doc_id: int, file_path: str):
+    """Step 1: Extract page texts (OCR or native). Sets status → 'parsed'."""
+    t_start = time.perf_counter()
+    filename = Path(file_path).name
+    try:
+        _push_log('info', f'[doc:{doc_id}] ▶ Parse started — "{filename}"')
+        db.update_document_status(doc_id, 'parsing')
+
+        from pageindex.ocr import is_image_based, extract_pages as ocr_extract_pages
+        _scanned = False
+        try:
+            _scanned = is_image_based(file_path)
+        except Exception:
+            pass
+
+        if _scanned:
+            _push_log('info', f'[doc:{doc_id}] 🔍 Scanned PDF — running OCR…')
+            db.update_document_scan_status(doc_id, True, 'running')
+            try:
+                page_list = ocr_extract_pages(file_path)
+                db.update_document_scan_status(doc_id, True, 'done')
+                _push_log('info', f'[doc:{doc_id}] ✓ OCR complete — {len(page_list)} pages')
+            except Exception as ocr_err:
+                db.update_document_scan_status(doc_id, True, 'failed')
+                _push_log('error', f'[doc:{doc_id}] ✗ OCR failed: {ocr_err}')
+                page_list = [('', 0)] * (db.get_document(doc_id).get('page_count') or 1)
+        else:
+            _push_log('debug', f'[doc:{doc_id}] Native PDF — text extraction')
+            db.update_document_scan_status(doc_id, False, None)
+            page_list = get_page_tokens(file_path)
+
+        db.save_page_texts(doc_id, [text for text, _ in page_list])
+        ms = (time.perf_counter() - t_start) * 1000
+        _push_log('info', f'[doc:{doc_id}] ✓ Parse done — {len(page_list)} pages in {ms:.0f}ms')
+        db.update_document_status(doc_id, 'parsed')
+    except Exception as e:
+        import traceback
+        tb = traceback.format_exc()
+        db.update_document_status(doc_id, 'failed', error_message=str(e))
+        _push_log('error', f'[doc:{doc_id}] ✗ Parse failed — {e}\n{tb}')
+
+
+def _structure_document(doc_id: int, file_path: str):
+    """Step 2: Build LLM tree index using pre-extracted page texts. Sets status → 'done'."""
+    t_start = time.perf_counter()
+    filename = Path(file_path).name
+    flag = _register_cancel_flag(doc_id)
+    try:
+        _push_log('info', f'[doc:{doc_id}] ▶ Structure started — "{filename}"')
+        db.update_document_status(doc_id, 'structuring')
+
+        # Load pre-extracted page texts from DB
+        import litellm as _litellm
+        with db.get_db() as conn:
+            rows = conn.execute(
+                "SELECT page_num, text FROM document_pages WHERE doc_id = ? ORDER BY page_num",
+                (doc_id,)
+            ).fetchall()
+
+        if rows:
+            page_list = [
+                (row['text'] or '', _litellm.token_counter(model='gpt-3.5-turbo', text=row['text'] or ''))
+                for row in rows
+            ]
+            _push_log('info', f'[doc:{doc_id}] Loaded {len(page_list)} pages from DB')
+        else:
+            _push_log('warn', f'[doc:{doc_id}] No stored pages — extracting from PDF')
+            page_list = get_page_tokens(file_path)
+
+        _push_log('info', f'[doc:{doc_id}] Running PageIndex on "{filename}"...')
+        opt = ConfigLoader().load({})
+        t_pi = time.perf_counter()
+        result = page_index_main(file_path, opt, page_list=page_list)
+        pi_ms = (time.perf_counter() - t_pi) * 1000
+        _push_log('info', f'[doc:{doc_id}] PageIndex finished in {pi_ms:.0f}ms')
+
+        if flag.is_set():
+            _push_log('info', f'[doc:{doc_id}] ⏹ Cancelled — reverting to parsed')
+            db.update_document_status(doc_id, 'parsed')
+            return
+
+        structure = result.get('structure', [])
+        doc_name = result.get('doc_name', '')
+        description = result.get('doc_description', '')
+        if not description and structure:
+            description = structure[0].get('summary', '')
+
+        node_count, depth = _count_and_depth(structure)
+        page_count = _get_max_page(structure)
+
+        tree_json_str = json.dumps(result)
+        tree_id = db.save_tree(doc_id, tree_json_str, node_count, depth, doc_name, description)
+        db.flatten_and_insert_nodes(doc_id, tree_id, structure)
+        db.re_anchor_annotations(doc_id)
+
+        sidecar = str(file_path).replace('.pdf', '_structure.json')
+        with open(sidecar, 'w', encoding='utf-8') as f:
+            json.dump(result, f, indent=2, ensure_ascii=False)
+
+        db.update_document_status(doc_id, 'done', page_count=page_count, processed_at=_utcnow())
+        db.cache_put(doc_id, result)
+
+        total_ms = (time.perf_counter() - t_start) * 1000
+        _push_log('info', f'[doc:{doc_id}] ✓ Structure done — {node_count} nodes · '
+                           f'{page_count} pages · depth {depth} · {total_ms:.0f}ms total')
+    except Exception as e:
+        import traceback
+        tb = traceback.format_exc()
+        if not flag.is_set():
+            db.update_document_status(doc_id, 'failed', error_message=str(e))
+            _push_log('error', f'[doc:{doc_id}] ✗ Structure failed — {e}\n{tb}')
+        else:
+            db.update_document_status(doc_id, 'parsed')
+            _push_log('info', f'[doc:{doc_id}] ⏹ Cancelled during exception — reverted to parsed')
+    finally:
+        _clear_cancel_flag(doc_id)
+
+
+@app.route('/api/documents/<int:doc_id>/run/parse', methods=['POST'])
+def run_parse(doc_id):
+    doc = db.get_document(doc_id)
+    if not doc:
+        return jsonify({'error': 'Not found'}), 404
+    if doc['status'] not in ('pending', 'failed'):
+        return jsonify({'error': f'Cannot parse from status: {doc["status"]}'}), 409
+    _push_log('info', f'[parse] Triggered for doc:{doc_id} "{doc["original_filename"]}"')
+    threading.Thread(target=_parse_document, args=(doc_id, doc['file_path']), daemon=True).start()
+    return jsonify({'id': doc_id, 'status': 'parsing'}), 202
+
+
+@app.route('/api/documents/<int:doc_id>/run/structure', methods=['POST'])
+def run_structure(doc_id):
+    doc = db.get_document(doc_id)
+    if not doc:
+        return jsonify({'error': 'Not found'}), 404
+    if doc['status'] not in ('parsed', 'failed'):
+        return jsonify({'error': f'Cannot structure from status: {doc["status"]}'}), 409
+    _push_log('info', f'[structure] Triggered for doc:{doc_id} "{doc["original_filename"]}"')
+    threading.Thread(target=_structure_document, args=(doc_id, doc['file_path']), daemon=True).start()
+    return jsonify({'id': doc_id, 'status': 'structuring'}), 202
 
 
 @app.route('/api/documents/<int:doc_id>/file', methods=['GET'])
@@ -1853,6 +1994,193 @@ def create_sample_case():
     db.update_case_status(case_id, "complete")
 
     return jsonify(db.get_case(case_id)), 201
+
+
+# ---------------------------------------------------------------------------
+# IBC Resolution Plan Verification — Insolvency Matters
+# ---------------------------------------------------------------------------
+
+@app.route('/api/insolvency/matters', methods=['GET'])
+def list_insolvency_matters():
+    matters = db.list_insolvency_matters()
+    return jsonify({'matters': matters})
+
+
+@app.route('/api/insolvency/matters', methods=['POST'])
+def create_insolvency_matter():
+    data = request.get_json(force=True)
+    corporate_debtor = (data.get('corporate_debtor_name') or '').strip()
+    if not corporate_debtor:
+        return jsonify({'error': 'corporate_debtor_name is required'}), 400
+    matter_id = db.create_insolvency_matter(
+        corporate_debtor_name=corporate_debtor,
+        resolution_applicant_name=(data.get('resolution_applicant_name') or '').strip() or None,
+        rp_name=(data.get('rp_name') or '').strip() or None,
+        insolvency_type=data.get('insolvency_type', 'cirp'),
+        model=data.get('model', 'anthropic/claude-sonnet-4-6'),
+    )
+    matter = db.get_insolvency_matter(matter_id)
+    return jsonify({'matter': matter}), 201
+
+
+@app.route('/api/insolvency/matters/<int:matter_id>', methods=['GET'])
+def get_insolvency_matter(matter_id):
+    data = db.get_matter_with_documents_and_claims(matter_id)
+    if not data:
+        return jsonify({'error': 'Not found'}), 404
+    return jsonify(data)
+
+
+@app.route('/api/insolvency/matters/<int:matter_id>', methods=['DELETE'])
+def delete_insolvency_matter(matter_id):
+    db.archive_insolvency_matter(matter_id)
+    return jsonify({'ok': True})
+
+
+@app.route('/api/insolvency/matters/<int:matter_id>/restore', methods=['POST'])
+def restore_insolvency_matter(matter_id):
+    db.restore_insolvency_matter(matter_id)
+    return jsonify({'ok': True})
+
+
+@app.route('/api/insolvency/matters/<int:matter_id>/purge', methods=['DELETE'])
+def purge_insolvency_matter(matter_id):
+    db.purge_insolvency_matter(matter_id)
+    return jsonify({'ok': True})
+
+
+@app.route('/api/insolvency/matters/<int:matter_id>/reset', methods=['POST'])
+def reset_insolvency_matter(matter_id):
+    matter = db.get_insolvency_matter(matter_id)
+    if not matter:
+        return jsonify({'error': 'Matter not found'}), 404
+    if matter['status'] != 'error':
+        return jsonify({'error': f"Only error matters can be reset (current: '{matter['status']}')"}), 409
+    db.update_matter_status(matter_id, 'pending', None)
+    return jsonify({'ok': True, 'status': 'pending'})
+
+
+@app.route('/api/insolvency/matters/<int:matter_id>/documents', methods=['POST'])
+def attach_matter_document(matter_id):
+    data = request.get_json(force=True)
+    doc_id = data.get('doc_id')
+    doc_type = data.get('doc_type') or data.get('document_type')
+    if not doc_id or not doc_type:
+        return jsonify({'error': 'doc_id and doc_type required'}), 400
+    link_id = db.attach_matter_document(matter_id, doc_id, doc_type)
+    return jsonify({'id': link_id}), 201
+
+
+@app.route('/api/insolvency/matters/<int:matter_id>/documents/<int:link_id>', methods=['DELETE'])
+def remove_matter_document(matter_id, link_id):
+    with db.get_db() as conn:
+        conn.execute("DELETE FROM matter_documents WHERE id = ? AND matter_id = ?", (link_id, matter_id))
+    return jsonify({'ok': True})
+
+
+@app.route('/api/insolvency/matters/<int:matter_id>/creditor_claims', methods=['GET'])
+def list_creditor_claims(matter_id):
+    claims = db.get_creditor_claims(matter_id)
+    return jsonify({'claims': claims})
+
+
+@app.route('/api/insolvency/matters/<int:matter_id>/creditor_claims', methods=['POST'])
+def add_creditor_claim(matter_id):
+    data = request.get_json(force=True)
+    claim_id = db.add_creditor_claim(
+        matter_id=matter_id,
+        creditor_name=data.get('creditor_name', ''),
+        creditor_class=data.get('creditor_class', ''),
+        claim_amount=data.get('claim_amount'),
+        admitted_amount=data.get('admitted_claim') or data.get('admitted_amount'),
+        is_secured=bool(data.get('is_secured', False)),
+        security_value=data.get('security_value'),
+    )
+    return jsonify({'id': claim_id}), 201
+
+
+@app.route('/api/insolvency/matters/<int:matter_id>/creditor_claims/<int:claim_id>', methods=['DELETE'])
+def delete_creditor_claim(matter_id, claim_id):
+    db.delete_creditor_claim(claim_id)
+    return jsonify({'ok': True})
+
+
+@app.route('/api/insolvency/matters/<int:matter_id>/creditor_claims/clear', methods=['POST'])
+def clear_creditor_claims(matter_id):
+    db.clear_creditor_claims(matter_id)
+    return jsonify({'ok': True})
+
+
+@app.route('/api/insolvency/matters/<int:matter_id>/report', methods=['GET'])
+def get_insolvency_report(matter_id):
+    data = db.get_matter_with_documents_and_claims(matter_id)
+    if not data:
+        return jsonify({'error': 'Not found'}), 404
+    return jsonify(data)
+
+
+def _run_ib_stage_bg(stage_fn, matter_id, stage_name):
+    """Generic background runner for IBC pipeline stages."""
+    try:
+        stage_fn(matter_id)
+    except Exception as e:
+        _push_log('error', f'[ib_pipeline] {stage_name} matter:{matter_id} failed: {e}')
+        db.update_matter_status(matter_id, 'error', str(e))
+
+
+@app.route('/api/insolvency/matters/<int:matter_id>/run/intake', methods=['POST'])
+def run_intake_stage(matter_id):
+    from pageindex.ib_pipeline import run_ib_stage_document_intake
+    threading.Thread(
+        target=_run_ib_stage_bg,
+        args=(run_ib_stage_document_intake, matter_id, 'intake'),
+        daemon=True,
+    ).start()
+    return jsonify({'ok': True, 'status': 'intake_running'})
+
+
+@app.route('/api/insolvency/matters/<int:matter_id>/run/eligibility', methods=['POST'])
+def run_eligibility_stage(matter_id):
+    from pageindex.ib_pipeline import run_ib_stage_eligibility
+    threading.Thread(
+        target=_run_ib_stage_bg,
+        args=(run_ib_stage_eligibility, matter_id, 'eligibility'),
+        daemon=True,
+    ).start()
+    return jsonify({'ok': True, 'status': 'eligibility_running'})
+
+
+@app.route('/api/insolvency/matters/<int:matter_id>/run/compliance', methods=['POST'])
+def run_compliance_stage(matter_id):
+    from pageindex.ib_pipeline import run_ib_stage_compliance
+    threading.Thread(
+        target=_run_ib_stage_bg,
+        args=(run_ib_stage_compliance, matter_id, 'compliance'),
+        daemon=True,
+    ).start()
+    return jsonify({'ok': True, 'status': 'compliance_running'})
+
+
+@app.route('/api/insolvency/matters/<int:matter_id>/run/financial', methods=['POST'])
+def run_financial_stage(matter_id):
+    from pageindex.ib_pipeline import run_ib_stage_financial_check
+    threading.Thread(
+        target=_run_ib_stage_bg,
+        args=(run_ib_stage_financial_check, matter_id, 'financial'),
+        daemon=True,
+    ).start()
+    return jsonify({'ok': True, 'status': 'financial_running'})
+
+
+@app.route('/api/insolvency/matters/<int:matter_id>/run/final_report', methods=['POST'])
+def run_final_report_stage(matter_id):
+    from pageindex.ib_pipeline import run_ib_stage_final_report
+    threading.Thread(
+        target=_run_ib_stage_bg,
+        args=(run_ib_stage_final_report, matter_id, 'final_report'),
+        daemon=True,
+    ).start()
+    return jsonify({'ok': True, 'status': 'report_running'})
 
 
 # ---------------------------------------------------------------------------

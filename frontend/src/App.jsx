@@ -217,6 +217,17 @@ const StatusBadge = ({ status }) => {
       <span className="spinner-sm" /> Processing
     </span>
   );
+  if (status === 'parsing') return (
+    <span className="status-badge processing">
+      <span className="spinner-sm" /> Parsing…
+    </span>
+  );
+  if (status === 'parsed') return <span className="status-badge pending">Parsed</span>;
+  if (status === 'structuring') return (
+    <span className="status-badge processing">
+      <span className="spinner-sm" /> Indexing…
+    </span>
+  );
   if (status === 'failed') return <span className="status-badge failed">Failed</span>;
   return null;
 };
@@ -357,7 +368,7 @@ export default function App() {
         setDocuments(prev =>
           prev.map(d => d.id === docId ? { ...d, ...data } : d)
         );
-        if (data.status === 'done' || data.status === 'failed') {
+        if (data.status === 'done' || data.status === 'failed' || data.status === 'parsed') {
           clearInterval(pollIntervalsRef.current[docId]);
           delete pollIntervalsRef.current[docId];
         }
@@ -368,7 +379,7 @@ export default function App() {
   // Resume polling for docs that were mid-processing when page was refreshed
   useEffect(() => {
     documents.forEach(doc => {
-      if (doc.status === 'processing') {
+      if (['processing', 'parsing', 'structuring'].includes(doc.status)) {
         startPolling(doc.id);
       }
     });
@@ -506,6 +517,18 @@ export default function App() {
     event.target.value = '';
     await handleModalUpload(file);
   };
+
+  const handleModalParse = useCallback(async () => {
+    if (!modalUploadDocId) return;
+    await fetch(`${API}/api/documents/${modalUploadDocId}/run/parse`, { method: 'POST' });
+    startPolling(modalUploadDocId);
+  }, [modalUploadDocId, startPolling]);
+
+  const handleModalStructure = useCallback(async () => {
+    if (!modalUploadDocId) return;
+    await fetch(`${API}/api/documents/${modalUploadDocId}/run/structure`, { method: 'POST' });
+    startPolling(modalUploadDocId);
+  }, [modalUploadDocId, startPolling]);
 
   // ---------------------------------------------------------------------------
   // Case helpers
@@ -1348,31 +1371,53 @@ export default function App() {
                 )}
                 {(modalUploadState === 'uploading' || modalUploadState === 'indexing' || modalUploadState === 'attaching') && (
                   <div className="attach-progress">
-                    <div className="attach-progress-spinner" />
-                    <div className="attach-progress-text">
-                      {modalUploadState === 'uploading'  && 'Uploading…'}
-                      {modalUploadState === 'indexing'   && 'Building index — this may take a minute…'}
-                      {modalUploadState === 'attaching'  && 'Attaching to case…'}
-                    </div>
-                    {modalUploadState === 'indexing' && (
+                    {(modalUploadState === 'uploading' || modalUploadState === 'attaching') && (
                       <>
-                        <div className="attach-progress-sub">
-                          {documents.find(d => d.id === modalUploadDocId)?.original_filename}
+                        <div className="attach-progress-spinner" />
+                        <div className="attach-progress-text">
+                          {modalUploadState === 'uploading' ? 'Uploading…' : 'Attaching to case…'}
                         </div>
-                        <button
-                          className="attach-retry-btn"
-                          onClick={() => {
-                            pendingAutoAttachRef.current = null;
-                            if (modalUploadDocId) {
-                              clearInterval(pollIntervalsRef.current[modalUploadDocId]);
-                              delete pollIntervalsRef.current[modalUploadDocId];
-                            }
-                            setModalUploadState(null);
-                            setModalUploadDocId(null);
-                          }}
-                        >Stop indexing</button>
                       </>
                     )}
+                    {modalUploadState === 'indexing' && (() => {
+                      const uploadDoc = documents.find(d => d.id === modalUploadDocId);
+                      const docStatus = uploadDoc?.status || 'pending';
+                      const isParsing = docStatus === 'parsing';
+                      const isParsed = docStatus === 'parsed';
+                      const isStructuring = docStatus === 'structuring';
+                      const parseStep = isParsing ? 'running' : (isParsed || isStructuring || docStatus === 'done') ? 'done' : '';
+                      const structureStep = isStructuring ? 'running' : docStatus === 'done' ? 'done' : '';
+                      return (
+                        <div className="attach-step-flow">
+                          <div className="attach-step-title">{uploadDoc?.original_filename}</div>
+                          <div className="attach-step-row">
+                            <span className={`attach-step-dot${parseStep ? ' ' + parseStep : ''}`} />
+                            <span className="attach-step-label">Parse text</span>
+                            {docStatus === 'pending' && <button className="attach-step-btn" onClick={handleModalParse}>Parse</button>}
+                            {isParsing && <span className="attach-step-spinner" />}
+                          </div>
+                          <div className="attach-step-row">
+                            <span className={`attach-step-dot${structureStep ? ' ' + structureStep : ''}`} />
+                            <span className="attach-step-label">Build index</span>
+                            {isParsed && <button className="attach-step-btn" onClick={handleModalStructure}>Index</button>}
+                            {isStructuring && <span className="attach-step-spinner" />}
+                          </div>
+                          <button
+                            className="attach-retry-btn"
+                            style={{ marginTop: 8 }}
+                            onClick={() => {
+                              pendingAutoAttachRef.current = null;
+                              if (modalUploadDocId) {
+                                clearInterval(pollIntervalsRef.current[modalUploadDocId]);
+                                delete pollIntervalsRef.current[modalUploadDocId];
+                              }
+                              setModalUploadState(null);
+                              setModalUploadDocId(null);
+                            }}
+                          >Cancel</button>
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
                 {modalUploadState === 'done' && (

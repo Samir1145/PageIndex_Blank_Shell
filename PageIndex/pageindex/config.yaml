@@ -1,5 +1,5 @@
-model: "gpt-4o-2024-11-20"
-# model: "anthropic/claude-sonnet-4-6"
+# model: "gpt-4o-2024-11-20"
+model: "ollama/qwen3-coder-next:cloud"
 toc_check_page_num: 20
 max_page_num_each_node: 10
 max_token_num_each_node: 20000
@@ -7,31 +7,118 @@ if_add_node_id: "yes"
 if_add_node_summary: "yes"
 if_add_doc_description: "no"
 if_add_node_text: "no"
+# PDF extraction strategy:
+#   PyPDF2   — legacy, fast, poor with multi-column / tables
+#   PyMuPDF  — better baseline, single-column only
+#   layout   — PyMuPDF blocks (column-aware) + pdfplumber tables (recommended)
+#   ocrmypdf — full OCR for scanned/image PDFs
+pdf_parser: "layout"
 
 # ── Adversarial Pipeline configuration ────────────────────────────────────────
 pipeline:
   # Model tiers — each agent is routed to the appropriate tier.
   # Set these to the same value to use one model for everything.
   # If a tier key is absent, the case-level model is used as fallback.
-  model_fast:     "gpt-4o-mini"           # Clerk, Verifier, Drafter  (extraction / formatting)
-  model_balanced: "gpt-4o-2024-11-20"     # Registrar, Procedural     (synthesis / analysis)
-  model_powerful: "gpt-4o-2024-11-20"     # Judge, Devil's Advocate   (deep reasoning)
-  model_vision:   "gpt-4o"               # vision fallback for pages Tesseract cannot read
+  #
+  # IBC Resolution Plan Verification Pipeline (5 stages):
+  #   Stage 1: Document Intake    → model_fast     (parse IM + Resolution Plan)
+  #   Stage 2: Eligibility (29A)  → model_fast     (Section 29A eligibility check)
+  #   Stage 3: Compliance (R38)   → model_balanced (Regulation 38 content verification)
+  #   Stage 4: Financial Stress   → model_powerful (Section 53 waterfall comparison)
+  #   Stage 5: Final Report       → model_fast     (Compile verification report)
+  #
+  # 4-agent pipeline (case adjudication - LEGACY):
+  #   Stage 1: Analyst          → model_fast     (extract + self-audit per party)
+  #   Stage 2: Registrar        → model_balanced (frame issues + procedural flags)
+  #   Stage 3: Devil's Advocate → model_powerful (stress-test per issue)
+  #   Stage 4: Judge            → model_powerful (IRAC all issues + final order, single call)
+  #   (Drafter is a template renderer — no LLM call)
+  #
+  # Document mode agents:
+  #   Doc Extractor             → model_fast     (2-pass analysis: plaint+facts+citations+prayers)
+  #   Issues Extractor          → model_balanced (2-pass analysis: frame issues from JSON, no doc text)
+  #   Note Builder              → model_fast     (analysis-mode: from JSON; legacy: from doc text)
+  #   Doc Chat                  → model_fast     (retrieval-mode: FTS5 chunks; legacy: full doc text)
+  #
+  # Legacy agents (kept for backward compatibility with old cases):
+  #   Clerk / Verifier          → model_fast
+  #   Procedural                → model_balanced
+  model_fast:     "ollama/qwen3-coder-next:cloud"  # Analyst, Doc Extractor, Note Builder, Doc Chat, Clerk, Verifier
+  model_balanced: "ollama/qwen3-coder-next:cloud"  # Registrar, Issues Extractor (2-pass frame step)
+  model_powerful: "ollama/qwen3-coder-next:cloud"  # Judge, Devil's Advocate (deep reasoning)
+  model_vision:   "ollama/qwen3-coder-next:cloud"  # vision fallback for pages Tesseract cannot read
                                           # set to "" to disable vision fallback entirely
 
   # Per-agent sampling temperature (0 = fully deterministic)
   temperature:
-    clerk:           0
-    verifier:        0
+    # Case pipeline agents (Legacy - Legal Adjudication)
+    analyst:         0
     registrar:       0
-    procedural:      0
     devils_advocate: 0.4   # Adversarial creativity benefits from some stochasticity
     judge:           0
-    drafter:         0.2   # Slight variation for natural-sounding prose
+    # Document mode agents
+    doc_extractor:   0
+    note_builder:    0
+    doc_chat:        0
+    # Legacy agents (backward compat)
+    clerk:           0
+    verifier:        0
+    procedural:      0
+    drafter:         0.2   # Unused (Drafter is now a template renderer) — kept for compatibility
+    # IBC Resolution Plan Verification Pipeline agents
+    eligibility_29a: 0     # Section 29A eligibility - deterministic
+    reg38_compliance: 0    # Regulation 38 compliance - deterministic
+    financial_stress: 0    # Financial stress-test - deterministic
 
   # Maximum tokens to inject as document text into any agent prompt.
   # Documents longer than this are truncated with a note.
   max_doc_tokens: 80000
+
+# ── IBC Resolution Plan Verification Configuration ──────────────────────────
+ibc_verification:
+  # Section 53(1) Liquidation Waterfall Settings
+  waterfall:
+    # Estimated recovery percentages by creditor class in liquidation
+    # These are industry estimates and can be adjusted based on sector
+    recovery_rates:
+      insolvency_costs:        1.00    # 100% - paid first
+      workmen_24months:        0.95    # 95% - high priority
+      secured_workmen:         0.70    # 70% - if security < workmen dues
+      employees_other:         0.80    # 80%
+      financial_creditors:     0.40    # 40% - unsecured
+      operational_creditors:   0.20    # 20% - low priority
+      government_dues:         0.10    # 10% - often recover little
+      other_debts:             0.05    # 5%
+      equity:                  0.00    # 0% - residual
+
+  # Minimum thresholds for plan approval
+  thresholds:
+    # Minimum plan vs liquidation ratio for automatic approval
+    min_plan_liquidation_ratio: 1.0
+    # Minimum compliance score for each stage
+    min_section_29a_score:      80
+    min_reg38_compliance_score: 70
+    min_financial_viability_score: 60
+    # Overall minimum score
+    min_overall_compliance_score: 70
+
+  # Creditor classification keywords (for auto-detection from documents)
+  creditor_keywords:
+    workmen_24months: ["workmen", "labour", "wages", "salary", "employee", "staff"]
+    financial_creditors: ["bank", "financial institution", "lender", "loan", "debt", "facility"]
+    operational_creditors: ["supplier", "vendor", "trade creditor", "service provider"]
+    government_dues: ["tax", "gst", "income tax", "customs duty", "excise", "government"]
+
+  # Report generation settings
+  report:
+    # Default format for generated reports
+    default_format: "markdown"  # markdown | html | json
+    # Include detailed annexures in report
+    include_annexures: true
+    # Currency format for reports
+    currency_format: "INR"  # INR | USD | EUR
+    # Default IP registration placeholder
+    default_ip_registration: "IP/IBC/XXXX/YYYY"
 
 # ── Monitoring configuration ──────────────────────────────────────────────────
 monitoring:
@@ -51,8 +138,67 @@ monitoring:
   # Keys are prefix-matched against the model string (longest prefix wins).
   # Add entries here when you add new models to the pipeline.
   cost_per_1m_tokens:
+    # OpenAI (kept for reference)
     "gpt-4o-mini":        { input: 0.15,  output: 0.60  }
     "gpt-4o":             { input: 2.50,  output: 10.00 }
-    "claude-opus":        { input: 15.00, output: 75.00 }
-    "claude-sonnet":      { input: 3.00,  output: 15.00 }
-    "claude-haiku":       { input: 0.80,  output: 4.00  }
+    # Anthropic (current models)
+    "claude-opus-4-6":          { input: 15.00, output: 75.00 }
+    "claude-sonnet-4-6":        { input: 3.00,  output: 15.00 }
+    "claude-haiku-4-5":         { input: 0.80,  output: 4.00  }
+    # Legacy Anthropic prefixes
+    "claude-opus":              { input: 15.00, output: 75.00 }
+    "claude-sonnet":            { input: 3.00,  output: 15.00 }
+    "claude-haiku":             { input: 0.80,  output: 4.00  }
+    # Ollama (local inference — no per-token cost)
+    "qwen3-coder-next:cloud":        { input: 0.00,  output: 0.00  }
+
+# ── IBC Resolution Plan Verification Configuration ────────────────────────────
+ibc_verification:
+  # Section 53(1) Liquidation Waterfall defaults
+  waterfall:
+    # Default realization percentage of total claims (30-50% typical)
+    default_realization_pct: 40
+    # Priority order per IBC Section 53(1) — do not change
+    priority_order:
+      - insolvency_costs
+      - workmen_24months
+      - employees_other
+      - secured_workmen
+      - financial_creditors
+      - operational_creditors
+      - government_dues
+      - other_debts
+      - equity
+
+  # Verification thresholds
+  thresholds:
+    # Minimum overall compliance score to recommend approval
+    min_approval_score: 70
+    # Minimum Section 29A eligibility score
+    min_eligibility_score: 90
+    # Minimum Regulation 38 compliance score
+    min_reg38_score: 60
+    # Minimum plan vs liquidation ratio (Section 30(2)(a))
+    min_plan_liquidation_ratio: 1.0
+
+  # Creditor class payment requirements
+  creditor_requirements:
+    # Operational creditors must be paid in full within 1 year
+    operational_creditors:
+      require_full_payment: true
+      max_timeline_months: 12
+    # Financial creditors must not be worse off than liquidation
+    financial_creditors:
+      not_worse_than_liquidation: true
+    # Workmen must be paid in full (no haircut allowed)
+    workmen:
+      require_full_payment: true
+
+  # Report output settings
+  report:
+    # Default format: markdown, html, or json
+    default_format: markdown
+    # Include detailed annexures
+    include_annexures: true
+    # Include IP attestation section
+    include_ip_attestation: true

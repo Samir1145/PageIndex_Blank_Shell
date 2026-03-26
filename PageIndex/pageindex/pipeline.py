@@ -1,40 +1,32 @@
 """
 pipeline.py
 ~~~~~~~~~~~
-Orchestrates the full Adversarial Multi-Agent Synthesis Pipeline.
+Orchestrates the 4-Agent Adversarial Multi-Agent Synthesis Pipeline.
 
 Flow:
-  1. run_pipeline_clerk(case_id)
-       Reads case documents from DB, runs Clerk Agent on each (in parallel
-       threads), persists clerk outputs.  Status: clerk_running → clerk_done
+  1. run_pipeline_analyst(case_id)
+       Reads case documents from DB, runs Analyst Agent on each (in parallel threads).
+       The Analyst combines extraction + self-audit in one LLM pass per party.
+       Status: analyst_running → analyst_done
 
-  2. run_pipeline_verifier(case_id)
-       Audits each clerk output against the source document text.
-       Status: verifier_running → verifier_done
+  2. run_pipeline_registrar(case_id)
+       Reads analyst outputs, runs Registrar Agent (frames issues + procedural analysis).
+       Status: registrar_running → registrar_done
 
-  3. run_pipeline_registrar(case_id)
-       Reads clerk + verifier outputs, runs Registrar Agent, persists
-       AdversarialMatrix.  Status: registrar_running → registrar_done
-
-  4. run_pipeline_procedural(case_id)
-       Sifts AdversarialMatrix for procedural bars, persists ProceduralAnalysis.
-       Status: procedural_running → procedural_done
-
-  5. run_pipeline_devils_advocate(case_id)
-       Stress-tests procedurally cleared issues, persists StressTestedMatrix.
+  3. run_pipeline_devils_advocate(case_id)
+       Stress-tests procedurally cleared issues (proceed=True).
        Status: devils_advocate_running → review_pending
-       *** Human review gate: must call approve_matrix() before step 6 ***
+       *** Human review gate: must call approve_matrix() before step 4 ***
 
-  6. run_pipeline_judge(case_id)
-       Reads approved matrix, runs Judge IRAC per issue (sequential), persists
-       DraftCourtOrder.  Status: judge_running → judge_done
+  4. run_pipeline_judge(case_id)
+       Single-call Judge: all IRAC decisions + final order in one pass.
+       Status: judge_running → judge_done → complete (Drafter is now a template renderer)
 
-  7. run_pipeline_drafter(case_id)
-       Formats DraftCourtOrder into jurisdiction-appropriate prose.
-       Status: drafter_running → complete
+Each stage is called from a background thread in server.py.
+Exceptions update the case status to "error".
 
-Each stage is called from a background thread in server.py (same pattern as
-document processing).  Exceptions update the case status to "error".
+Legacy stages (run_pipeline_clerk, run_pipeline_verifier, run_pipeline_procedural,
+run_pipeline_drafter) are retained for backward compatibility with existing cases.
 """
 
 from __future__ import annotations
@@ -45,23 +37,23 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import db
 from pageindex.agents import (
+    run_analyst,
     run_citation_auditor,
     run_clerk,
     run_devils_advocate,
     run_drafter,
+    run_judge,
     run_judge_final_order,
     run_judge_on_issue,
-    run_procedural_agent,
     run_registrar,
+    run_timeline_extractor,
     run_verifier,
 )
-# Schema imports now come from each agent's own schema.py
-from pageindex.agents.registrar.schema import AdversarialMatrix
-from pageindex.agents.registrar.schema import FramedIssue  # noqa: F401 (used by type hints below)
+from pageindex.agents.registrar.schema import AdversarialMatrix, FramedIssue  # noqa: F401
 from pageindex.agents.judge.schema import DraftCourtOrder, ReasonedDecision
+from pageindex.agents.analyst.schema import AnalystOutput
 from pageindex.agents.clerk.schema import StandardizedPartySubmission
 from pageindex.agents.verifier.schema import VerifiedPartySubmission
-from pageindex.agents.procedural.schema import ProceduralAnalysis
 from pageindex.agents.citation_auditor.schema import CitationAuditReport
 
 log = logging.getLogger(__name__)
@@ -87,10 +79,7 @@ def _get_document_text(doc_id: int | None) -> str:
 
 
 def _format_citation_audit_summary(audit_json: str | None) -> str:
-    """
-    Render a CitationAuditReport as a concise text summary for the Judge prompt.
-    Returns empty string if no audit is available.
-    """
+    """Render a CitationAuditReport as a concise text summary for the Judge prompt."""
     if not audit_json:
         return ""
     try:
@@ -130,18 +119,10 @@ def _format_citation_audit_summary(audit_json: str | None) -> str:
     return "\n".join(lines)
 
 
-def _format_tree_for_clerk(doc_id: int | None) -> str:
+def _format_tree_for_analyst(doc_id: int | None) -> str:
     """
-    Render the PageIndex tree as enriched, section-marked text for the Clerk Agent.
-
-    Each section is prefixed with a marker line:
-        [§ 0003 | p.3-5 | GROUNDS OF APPEAL]
-    followed by the section summary and the raw page text for those pages.
-
-    The Clerk uses the § markers to populate `node_id` on each ExtractedFact,
-    creating a provenance chain: fact → node_id → PageIndex section → page range.
-
-    Falls back to plain page text if no tree nodes exist for this document.
+    Render the PageIndex tree as enriched, section-marked text for the Analyst Agent.
+    Falls back to plain page text if no tree nodes exist.
     """
     if doc_id is None:
         return ""
@@ -161,13 +142,11 @@ def _format_tree_for_clerk(doc_id: int | None) -> str:
         ).fetchall()
 
     if not nodes:
-        # No tree — fall back to plain page text
         if not pages:
             log.warning("No page text found in DB for doc_id=%s", doc_id)
             return ""
         return "\n\n".join(f"[Page {r['page_num']}]\n{r['text']}" for r in pages)
 
-    # Build a lookup: page_num → text
     page_text: dict[int, str] = {r["page_num"]: r["text"] for r in pages}
 
     sections: list[str] = []
@@ -186,7 +165,6 @@ def _format_tree_for_clerk(doc_id: int | None) -> str:
         if summary:
             block_parts.append(f"{indent}Summary: {summary}")
 
-        # Append the raw text for each page in this node's range
         for pnum in range(start_page, end_page + 1):
             txt = page_text.get(pnum, "").strip()
             if txt:
@@ -197,16 +175,47 @@ def _format_tree_for_clerk(doc_id: int | None) -> str:
     return "\n\n".join(sections)
 
 
-# ---------------------------------------------------------------------------
-# Helpers — merge multiple docs per party into one submission
-# ---------------------------------------------------------------------------
+def _merge_analyst_outputs(docs: list[dict]) -> dict[str, AnalystOutput]:
+    """
+    Group analyst outputs by party_role and merge multi-doc parties.
+    """
+    by_role: dict[str, list[AnalystOutput]] = {}
+    for cd in docs:
+        if not cd.get("analyst_output"):
+            continue
+        out = AnalystOutput.model_validate_json(cd["analyst_output"])
+        by_role.setdefault(cd["party_role"], []).append(out)
+
+    merged: dict[str, AnalystOutput] = {}
+    for role, outputs in by_role.items():
+        if len(outputs) == 1:
+            merged[role] = outputs[0]
+            continue
+        seen_issues: set[str] = set()
+        seen_prayers: set[str] = set()
+        merged[role] = AnalystOutput(
+            party_role=outputs[0].party_role,
+            document_type=outputs[0].document_type,
+            extracted_facts=[f for o in outputs for f in o.extracted_facts],
+            issues_raised=[
+                i for o in outputs for i in o.issues_raised
+                if not (i in seen_issues or seen_issues.add(i))
+            ],
+            cited_laws_and_cases=[c for o in outputs for c in o.cited_laws_and_cases],
+            prayers=[
+                p for o in outputs for p in o.prayers
+                if not (p in seen_prayers or seen_prayers.add(p))
+            ],
+            overall_confidence=sum(o.overall_confidence for o in outputs) / len(outputs),
+            flags=[f for o in outputs for f in (o.flags or [])],
+            citation_audit=[c for o in outputs for c in (o.citation_audit or [])],
+            internal_contradictions=[c for o in outputs for c in (o.internal_contradictions or [])],
+        )
+    return merged
+
 
 def _merge_clerk_outputs(docs: list[dict]) -> dict[str, StandardizedPartySubmission]:
-    """
-    Given case_documents rows, group by party_role and merge clerk outputs.
-    If a party has multiple docs, their extracted facts, issues, citations,
-    and prayers are concatenated into a single StandardizedPartySubmission.
-    """
+    """Legacy helper: group clerk outputs by party_role and merge."""
     by_role: dict[str, list[StandardizedPartySubmission]] = {}
     for cd in docs:
         if not cd.get("clerk_output"):
@@ -239,10 +248,7 @@ def _merge_clerk_outputs(docs: list[dict]) -> dict[str, StandardizedPartySubmiss
 
 
 def _merge_verifier_outputs(docs: list[dict]) -> dict[str, VerifiedPartySubmission]:
-    """
-    Group verifier outputs by party_role and merge. For multi-doc parties,
-    concatenate flags and citation audits; average overall_confidence.
-    """
+    """Legacy helper: group verifier outputs by party_role and merge."""
     by_role: dict[str, list[VerifiedPartySubmission]] = {}
     for cd in docs:
         if not cd.get("verifier_output"):
@@ -268,16 +274,18 @@ def _merge_verifier_outputs(docs: list[dict]) -> dict[str, VerifiedPartySubmissi
 
 
 # ---------------------------------------------------------------------------
-# Stage 1 — Clerk
+# Stage 1 — Analyst  (replaces Clerk + Verifier)
 # ---------------------------------------------------------------------------
 
-def run_pipeline_clerk(case_id: int):
+def run_pipeline_analyst(case_id: int):
     """
-    Run Clerk Agent on every case document in parallel.
-    Updates DB with clerk outputs and advances case status.
+    Run Analyst Agent on every case document in parallel.
+    Each call extracts AND self-audits in one LLM pass, replacing the
+    previous two-pass Clerk + Verifier chain.
+    Status: analyst_running → analyst_done
     """
-    log.info("Pipeline CLERK START | case_id=%s", case_id)
-    db.update_case_status(case_id, "clerk_running")
+    log.info("Pipeline ANALYST START | case_id=%s", case_id)
+    db.update_case_status(case_id, "analyst_running")
 
     case = db.get_case(case_id)
     model = case["model"]
@@ -289,52 +297,63 @@ def run_pipeline_clerk(case_id: int):
 
     errors = []
 
-    def _clerk_then_verify(cd: dict):
-        """Run Clerk then immediately chain Verifier in the same thread."""
-        # ── Clerk (uses tree-enriched text for section provenance) ─────────
-        db.set_clerk_status(cd["id"], "running")
+    def _run_analyst_for_doc(cd: dict):
+        # ── Load pre-extracted analysis (Mode A path) ──────────────────────
+        analysis_row = None
+        plaint_data  = None
         try:
-            # Prefer tree-formatted text so Clerk can populate node_id on each fact.
-            # Falls back to plain page text automatically if no tree exists.
-            clerk_text = _format_tree_for_clerk(cd["doc_id"])
-            submission = run_clerk(
-                model=model,
-                party_role=cd["party_role"],
-                document_type=cd["document_type"],
-                document_text=clerk_text,
-            )
-            db.save_clerk_output(cd["id"], submission.model_dump_json())
-        except Exception as exc:
-            db.set_clerk_status(cd["id"], "error")
-            log.error("Clerk error | case_doc_id=%s | %s", cd["id"], exc)
-            return cd["id"], str(exc)
+            analysis_row = db.get_document_analysis(cd["doc_id"])
+            if analysis_row and analysis_row.get("plaint_json"):
+                plaint_data = json.loads(analysis_row["plaint_json"])
+        except Exception:
+            analysis_row = None
+            plaint_data  = None
 
-        # ── Verifier (uses raw page text for verbatim citation checking) ───
-        # Verifier needs the raw source text to verify quotes verbatim; the
-        # tree-formatted text may wrap text inside section blocks and confuse
-        # verbatim matching. Load raw pages separately.
-        db.set_verifier_status(cd["id"], "running")
+        has_analysis = bool(
+            analysis_row
+            and (
+                analysis_row.get("facts_json")
+                or analysis_row.get("citations_json")
+                or analysis_row.get("issues_json")
+                or analysis_row.get("prayers_json")
+            )
+        )
+
+        mode = "A (pre-extracted)" if has_analysis else "B (raw text fallback)"
+        log.info(
+            "Analyst using %s | case_doc_id=%s | doc_id=%s",
+            mode, cd["id"], cd["doc_id"],
+        )
+
+        db.set_analyst_status(cd["id"], "running")
         try:
-            raw_text = _get_document_text(cd["doc_id"])
-            audit = run_verifier(
-                model=model,
-                party_role=cd["party_role"],
-                document_type=cd["document_type"],
-                submission=submission,
-                document_text=raw_text,
-            )
-            db.save_verifier_output(cd["id"], audit.model_dump_json())
+            if has_analysis:
+                output = run_analyst(
+                    model=model,
+                    party_role=cd["party_role"],
+                    document_type=cd["document_type"],
+                    plaint_data=plaint_data,
+                    pre_extracted_data=analysis_row,
+                )
+            else:
+                doc_text = _format_tree_for_analyst(cd["doc_id"])
+                output = run_analyst(
+                    model=model,
+                    party_role=cd["party_role"],
+                    document_type=cd["document_type"],
+                    document_text=doc_text,
+                    plaint_data=plaint_data,
+                )
+            db.save_analyst_output(cd["id"], output.model_dump_json())
         except Exception as exc:
-            # Verifier failure is non-fatal — Clerk output is still usable
-            db.set_verifier_status(cd["id"], "error")
-            log.warning(
-                "Verifier error (non-fatal) | case_doc_id=%s | %s", cd["id"], exc
-            )
+            db.set_analyst_status(cd["id"], "error")
+            log.error("Analyst error | case_doc_id=%s | %s", cd["id"], exc)
+            return cd["id"], str(exc)
 
         return cd["id"], None
 
     with ThreadPoolExecutor(max_workers=min(len(case_docs), 4)) as pool:
-        futures = {pool.submit(_clerk_then_verify, cd): cd for cd in case_docs}
+        futures = {pool.submit(_run_analyst_for_doc, cd): cd for cd in case_docs}
         for fut in as_completed(futures):
             _, err = fut.result()
             if err:
@@ -342,15 +361,25 @@ def run_pipeline_clerk(case_id: int):
 
     if errors:
         db.update_case_status(case_id, "error", "; ".join(errors))
-        raise RuntimeError(f"Clerk stage failed for case {case_id}: {errors}")
+        raise RuntimeError(f"Analyst stage failed for case {case_id}: {errors}")
 
-    # ── Citation Auditor (stage 2.5) — runs after all Clerk outputs are ready ──
-    # Non-fatal: a failure here logs a warning but does not block the pipeline.
+    # ── Citation Auditor (non-fatal sub-step) ──────────────────────────────
     try:
         fresh_docs = db.get_case_documents(case_id)
-        submissions = _merge_clerk_outputs(fresh_docs)
-        if submissions:
-            audit = run_citation_auditor(model=model, submissions=submissions)
+        analyst_outputs = _merge_analyst_outputs(fresh_docs)
+        if analyst_outputs:
+            # Convert AnalystOutput to StandardizedPartySubmission for citation auditor
+            clerk_like: dict[str, StandardizedPartySubmission] = {}
+            for role, ao in analyst_outputs.items():
+                clerk_like[role] = StandardizedPartySubmission(
+                    party_role=ao.party_role,
+                    document_type=ao.document_type,
+                    extracted_facts=ao.extracted_facts,  # type: ignore[arg-type]
+                    issues_raised=ao.issues_raised,
+                    cited_laws_and_cases=ao.cited_laws_and_cases,  # type: ignore[arg-type]
+                    prayers=ao.prayers,
+                )
+            audit = run_citation_auditor(model=model, submissions=clerk_like)
             db.save_citation_audit(case_id, audit.model_dump_json())
             log.info(
                 "Pipeline CITATION AUDIT DONE | case_id=%s | checked=%d | found=%d | "
@@ -363,28 +392,22 @@ def run_pipeline_clerk(case_id: int):
             )
     except Exception as exc:
         log.warning(
-            "Citation Auditor failed (non-fatal, pipeline continues) | case_id=%s | %s",
+            "Citation Auditor failed (non-fatal) | case_id=%s | %s",
             case_id, exc,
         )
 
-    # Jump directly to verifier_done — Clerk, Verifier, and Citation Audit all complete
-    db.update_case_status(case_id, "verifier_done")
-    log.info(
-        "Pipeline CLERK+VERIFY+CITATION DONE | case_id=%s | docs=%d",
-        case_id, len(case_docs),
-    )
+    db.update_case_status(case_id, "analyst_done")
+    log.info("Pipeline ANALYST DONE | case_id=%s | docs=%d", case_id, len(case_docs))
 
 
 # ---------------------------------------------------------------------------
-# Stage 2 — Registrar
+# Stage 2 — Registrar  (absorbs Procedural)
 # ---------------------------------------------------------------------------
-
 
 def run_pipeline_registrar(case_id: int):
     """
-    Build AdversarialMatrix from clerk + verifier outputs.
-    Requires all case documents to have clerk_status = 'done'.
-    Uses verifier_output (audit) if available to enrich the Registrar prompt.
+    Build AdversarialMatrix from analyst outputs.
+    Now includes per-issue procedural analysis in the same call.
     Status: registrar_running → registrar_done
     """
     log.info("Pipeline REGISTRAR START | case_id=%s", case_id)
@@ -394,98 +417,104 @@ def run_pipeline_registrar(case_id: int):
     model = case["model"]
     case_docs = db.get_case_documents(case_id)
 
-    # Validate all docs have clerk output before merging
-    for cd in case_docs:
-        if not cd["clerk_output"]:
-            db.update_case_status(case_id, "error", f"Missing clerk output for case_doc {cd['id']}")
-            raise ValueError(f"clerk_output missing for case_doc_id={cd['id']}")
+    # Try new analyst outputs first; fall back to legacy clerk outputs
+    analyst_outputs = _merge_analyst_outputs(case_docs)
 
-    submissions = _merge_clerk_outputs(case_docs)
-    audits = _merge_verifier_outputs(case_docs)
+    if analyst_outputs.get("Petitioner") and analyst_outputs.get("Respondent"):
+        petitioner = analyst_outputs["Petitioner"]
+        respondent = analyst_outputs["Respondent"]
+        log.info("Registrar using analyst outputs | case_id=%s", case_id)
+    else:
+        # Legacy fallback: use clerk outputs (for old cases run before analyst stage existed)
+        for cd in case_docs:
+            if not cd["clerk_output"]:
+                db.update_case_status(case_id, "error", f"Missing clerk/analyst output for case_doc {cd['id']}")
+                raise ValueError(f"clerk/analyst output missing for case_doc_id={cd['id']}")
 
-    petitioner = submissions.get("Petitioner")
-    respondent = submissions.get("Respondent")
+        clerk_outputs = _merge_clerk_outputs(case_docs)
+        petitioner = clerk_outputs.get("Petitioner")
+        respondent = clerk_outputs.get("Respondent")
+        log.info("Registrar using legacy clerk outputs | case_id=%s", case_id)
 
     if not petitioner or not respondent:
-        missing = [r for r in ("Petitioner", "Respondent") if r not in submissions]
+        missing = [r for r in ("Petitioner", "Respondent")
+                   if not analyst_outputs.get(r) and not _merge_clerk_outputs(case_docs).get(r)]
         db.update_case_status(case_id, "error", f"Missing submissions for: {missing}")
-        raise ValueError(f"Missing clerk outputs for roles: {missing}")
+        raise ValueError(f"Missing outputs for roles: {missing}")
 
-    # Inject any prior rejection reason so the agent can correct its approach
+    # Inject any prior rejection reason
     prior_result = db.get_case_result(case_id)
-    rejection_feedback = (
-        prior_result.get("rejection_reason") if prior_result else None
-    )
+    rejection_feedback = prior_result.get("rejection_reason") if prior_result else None
 
     matrix = run_registrar(
         model=model,
-        petitioner_submission=petitioner,
-        respondent_submission=respondent,
-        petitioner_audit=audits.get("Petitioner"),
-        respondent_audit=audits.get("Respondent"),
+        petitioner_analyst=petitioner,
+        respondent_analyst=respondent,
         rejection_feedback=rejection_feedback,
     )
     db.save_adversarial_matrix(case_id, matrix.model_dump_json())
+
+    # ── Timeline Extractor (non-fatal sub-step) ────────────────────────────
+    try:
+        # Build submission-like objects for timeline extractor
+        if isinstance(petitioner, AnalystOutput):
+            pet_sub = StandardizedPartySubmission(
+                party_role=petitioner.party_role,
+                document_type=petitioner.document_type,
+                extracted_facts=petitioner.extracted_facts,  # type: ignore[arg-type]
+                issues_raised=petitioner.issues_raised,
+                cited_laws_and_cases=petitioner.cited_laws_and_cases,  # type: ignore[arg-type]
+                prayers=petitioner.prayers,
+            )
+            res_sub = StandardizedPartySubmission(
+                party_role=respondent.party_role,
+                document_type=respondent.document_type,
+                extracted_facts=respondent.extracted_facts,  # type: ignore[arg-type]
+                issues_raised=respondent.issues_raised,
+                cited_laws_and_cases=respondent.cited_laws_and_cases,  # type: ignore[arg-type]
+                prayers=respondent.prayers,
+            )
+        else:
+            pet_sub = petitioner
+            res_sub = respondent
+
+        timeline = run_timeline_extractor(
+            model=model,
+            case_title=case["title"],
+            petitioner_submission=pet_sub,
+            respondent_submission=res_sub,
+            undisputed_background=matrix.undisputed_background,
+        )
+        db.save_case_timeline(case_id, timeline.model_dump_json())
+        log.info("Timeline Extractor done | case_id=%s | events=%d", case_id, len(timeline.events))
+    except Exception as exc:
+        log.warning("Timeline Extractor failed (non-fatal) | case_id=%s | %s", case_id, exc)
+
     db.update_case_status(case_id, "registrar_done")
-    log.info("Pipeline REGISTRAR DONE | case_id=%s | issues=%d", case_id, len(matrix.framed_issues))
-
-
-# ---------------------------------------------------------------------------
-# Stage 4 — Procedural Agent
-# ---------------------------------------------------------------------------
-
-def run_pipeline_procedural(case_id: int):
-    """
-    Sift AdversarialMatrix for procedural bars and set issues_to_proceed.
-    Requires adversarial_matrix to exist in case_results.
-    Status: procedural_running → procedural_done
-    """
-    log.info("Pipeline PROCEDURAL START | case_id=%s", case_id)
-
-    result = db.get_case_result(case_id)
-    if not result or not result.get("adversarial_matrix"):
-        db.update_case_status(case_id, "error", "No adversarial matrix found.")
-        raise ValueError(f"Case {case_id}: adversarial_matrix not found in case_results.")
-
-    db.update_case_status(case_id, "procedural_running")
-
-    case = db.get_case(case_id)
-    model = case["model"]
-    case_title = case["title"]
-
-    matrix = AdversarialMatrix.model_validate_json(result["adversarial_matrix"])
-    analysis = run_procedural_agent(model=model, case_title=case_title, matrix=matrix)
-
-    sifted = {
-        "adversarial_matrix": matrix.model_dump(),
-        "procedural_analysis": analysis.model_dump(),
-    }
-    db.save_sifted_matrix(case_id, json.dumps(sifted))
-    db.update_case_status(case_id, "procedural_done")
     log.info(
-        "Pipeline PROCEDURAL DONE | case_id=%s | issues_to_proceed=%d | issues_flagged=%d",
+        "Pipeline REGISTRAR DONE | case_id=%s | issues=%d | issues_barred=%d",
         case_id,
-        len(analysis.issues_to_proceed),
-        len(analysis.issues_flagged),
+        len(matrix.framed_issues),
+        sum(1 for i in matrix.framed_issues if not i.proceed),
     )
 
 
 # ---------------------------------------------------------------------------
-# Stage 5 — Devil's Advocate Agent
+# Stage 3 — Devil's Advocate  (unchanged)
 # ---------------------------------------------------------------------------
 
 def run_pipeline_devils_advocate(case_id: int):
     """
-    Stress-test procedurally cleared issues before human review.
-    Requires sifted_matrix to exist in case_results.
+    Stress-test procedurally cleared issues (proceed=True) before human review.
+    Reads adversarial_matrix directly (no separate sifted_matrix needed).
     Status: devils_advocate_running → review_pending
     """
     log.info("Pipeline DEVIL'S ADVOCATE START | case_id=%s", case_id)
 
     result = db.get_case_result(case_id)
-    if not result or not result.get("sifted_matrix"):
-        db.update_case_status(case_id, "error", "No sifted matrix found.")
-        raise ValueError(f"Case {case_id}: sifted_matrix not found in case_results.")
+    if not result or not result.get("adversarial_matrix"):
+        db.update_case_status(case_id, "error", "No adversarial matrix found.")
+        raise ValueError(f"Case {case_id}: adversarial_matrix not found in case_results.")
 
     db.update_case_status(case_id, "devils_advocate_running")
 
@@ -493,19 +522,13 @@ def run_pipeline_devils_advocate(case_id: int):
     model = case["model"]
     case_title = case["title"]
 
-    sifted_data = json.loads(result["sifted_matrix"])
-    matrix = AdversarialMatrix.model_validate(sifted_data["adversarial_matrix"])
-
-    analysis = ProceduralAnalysis.model_validate(sifted_data["procedural_analysis"])
+    matrix = AdversarialMatrix.model_validate_json(result["adversarial_matrix"])
 
     # Filter to only procedurally cleared issues
-    issues_to_adjudicate = [
-        issue for issue in matrix.framed_issues
-        if issue.issue_id in analysis.issues_to_proceed
-    ]
+    issues_to_adjudicate = [i for i in matrix.framed_issues if i.proceed]
     if not issues_to_adjudicate:
-        log.warning("No issues to stress-test after procedural sifting | case_id=%s", case_id)
-        issues_to_adjudicate = matrix.framed_issues  # fall back to all issues
+        log.warning("No cleared issues after procedural sifting — falling back to all issues | case_id=%s", case_id)
+        issues_to_adjudicate = matrix.framed_issues
 
     stress = run_devils_advocate(
         model=model,
@@ -513,11 +536,18 @@ def run_pipeline_devils_advocate(case_id: int):
         issues_to_adjudicate=issues_to_adjudicate,
     )
 
-    stress_tested = {
-        "sifted_matrix": sifted_data,
+    # Store in stress_tested_matrix for backward compatibility with frontend
+    stress_data = {
+        "sifted_matrix": {
+            "adversarial_matrix": matrix.model_dump(),
+            "procedural_analysis": {
+                "issues_to_proceed": [i.issue_id for i in issues_to_adjudicate],
+                "issues_flagged": [i.issue_id for i in matrix.framed_issues if not i.proceed],
+            },
+        },
         "stress_tested_matrix": stress.model_dump(),
     }
-    db.save_stress_tested_matrix(case_id, json.dumps(stress_tested))
+    db.save_stress_tested_matrix(case_id, json.dumps(stress_data))
     db.update_case_status(case_id, "review_pending")
     log.info(
         "Pipeline DEVIL'S ADVOCATE DONE | case_id=%s | stress_tests=%d",
@@ -527,15 +557,14 @@ def run_pipeline_devils_advocate(case_id: int):
 
 
 # ---------------------------------------------------------------------------
-# Stage 6 — Judge
+# Stage 4 — Judge  (single-call, all issues + final order)
 # ---------------------------------------------------------------------------
 
 def run_pipeline_judge(case_id: int):
     """
-    Run Judge Agent per issue (sequential IRAC), then synthesise final order.
-    Requires human_review_status = 'approved' in case_results.
-    Only adjudicates issues cleared by the Procedural Agent (issues_to_proceed).
-    Status: judge_running → judge_done
+    Run Judge Agent in a single call: all IRAC decisions + final order.
+    No separate Drafter call needed — result is stored and pipeline completes.
+    Status: judge_running → judge_done → complete
     """
     log.info("Pipeline JUDGE START | case_id=%s", case_id)
 
@@ -552,93 +581,251 @@ def run_pipeline_judge(case_id: int):
     matrix = AdversarialMatrix.model_validate_json(result["adversarial_matrix"])
     background_facts = "\n".join(f"- {f}" for f in matrix.undisputed_background)
 
-    # Determine which issues to adjudicate (respect procedural sifting if available)
-    issues_to_decide = matrix.framed_issues
-    if result.get("sifted_matrix"):
-        sifted_data = json.loads(result["sifted_matrix"])
-    
-        analysis = ProceduralAnalysis.model_validate(sifted_data["procedural_analysis"])
-        if analysis.issues_to_proceed:
-            issues_to_decide = [
-                issue for issue in matrix.framed_issues
-                if issue.issue_id in analysis.issues_to_proceed
-            ]
-            log.info(
-                "Judge restricted to %d/%d issues by procedural sifting | case_id=%s",
-                len(issues_to_decide),
-                len(matrix.framed_issues),
-                case_id,
-            )
+    # Use procedural flags embedded in FramedIssue (new pipeline) or
+    # fall back to sifted_matrix for old cases
+    issues_to_decide = [i for i in matrix.framed_issues if i.proceed]
+    if not issues_to_decide:
+        # Either all issues are cleared (no procedural bar set) or legacy case
+        if result.get("sifted_matrix"):
+            try:
+                sifted_data = json.loads(result["sifted_matrix"])
+                proc = sifted_data.get("procedural_analysis", {})
+                ids_to_proceed = set(proc.get("issues_to_proceed", []))
+                if ids_to_proceed:
+                    issues_to_decide = [
+                        i for i in matrix.framed_issues
+                        if i.issue_id in ids_to_proceed
+                    ]
+                    log.info(
+                        "Judge using legacy sifted_matrix | %d issues | case_id=%s",
+                        len(issues_to_decide), case_id,
+                    )
+            except Exception:
+                pass
+    if not issues_to_decide:
+        issues_to_decide = matrix.framed_issues   # final fallback — all issues
 
-    # Build citation audit summary once — injected into every issue's IRAC prompt
+    log.info("Judge adjudicating %d issues | case_id=%s", len(issues_to_decide), case_id)
+
     citation_audit_summary = _format_citation_audit_summary(result.get("citation_audit"))
-    if citation_audit_summary:
-        log.info("Judge: citation audit summary available (%d chars)", len(citation_audit_summary))
-    else:
-        log.info("Judge: no citation audit available")
 
-    reasoned_decisions: list[ReasonedDecision] = []
-    for issue in issues_to_decide:
-        decision = run_judge_on_issue(
-            model=model,
-            case_title=case_title,
-            background_facts=background_facts,
-            issue=issue,
-            citation_audit_summary=citation_audit_summary,
-        )
-        reasoned_decisions.append(decision)
-
-    final_order = run_judge_final_order(
+    # ── Single-call Judge ──────────────────────────────────────────────────
+    court_order = run_judge(
         model=model,
         case_title=case_title,
         background_facts=background_facts,
-        reasoned_decisions=reasoned_decisions,
+        issues=issues_to_decide,
+        citation_audit_summary=citation_audit_summary,
     )
 
-    court_order = DraftCourtOrder(
-        case_title=case_title,
-        background_facts=background_facts,
-        reasoned_decisions=reasoned_decisions,
-        final_order=final_order,
-    )
     db.save_draft_court_order(case_id, court_order.model_dump_json())
     db.update_case_status(case_id, "judge_done")
-    log.info("Pipeline JUDGE DONE | case_id=%s | issues_decided=%d", case_id, len(reasoned_decisions))
+    log.info(
+        "Pipeline JUDGE DONE | case_id=%s | issues_decided=%d",
+        case_id, len(court_order.reasoned_decisions),
+    )
+
+    # ── Template Drafter (no LLM call) ────────────────────────────────────
+    try:
+        db.update_case_status(case_id, "drafter_running")
+        formal_order = run_drafter(
+            model=model,
+            case_title=case_title,
+            forum=case_title,
+            jurisdiction_style="indian_high_court",
+            draft_order=court_order,
+        )
+        db.save_formal_court_order(case_id, formal_order.model_dump_json())
+        log.info("Pipeline DRAFTER (template) DONE | case_id=%s", case_id)
+    except Exception as exc:
+        log.warning("Drafter template failed (non-fatal) | case_id=%s | %s", case_id, exc)
+
+    db.update_case_status(case_id, "complete")
+    log.info("Pipeline COMPLETE | case_id=%s", case_id)
     return court_order
 
 
 # ---------------------------------------------------------------------------
-# Stage 7 — Drafting Agent
+# Legacy stage runners — retained for old cases / backward compatibility
 # ---------------------------------------------------------------------------
+
+def run_pipeline_clerk(case_id: int):
+    """
+    LEGACY: Run Clerk+Verifier chain. New cases should use run_pipeline_analyst().
+    Retained for backward compatibility with existing cases that haven't been re-run.
+    """
+    log.info("Pipeline CLERK (LEGACY) START | case_id=%s", case_id)
+    db.update_case_status(case_id, "clerk_running")
+
+    case = db.get_case(case_id)
+    model = case["model"]
+    case_docs = db.get_case_documents(case_id)
+
+    if not case_docs:
+        db.update_case_status(case_id, "error", "No documents attached to this case.")
+        raise ValueError(f"Case {case_id} has no documents.")
+
+    errors = []
+
+    def _clerk_then_verify(cd: dict):
+        analysis_row = None
+        plaint_data  = None
+        try:
+            analysis_row = db.get_document_analysis(cd["doc_id"])
+            if analysis_row and analysis_row.get("plaint_json"):
+                plaint_data = json.loads(analysis_row["plaint_json"])
+        except Exception:
+            analysis_row = None
+            plaint_data  = None
+
+        has_analysis = bool(
+            analysis_row
+            and (
+                analysis_row.get("facts_json")
+                or analysis_row.get("citations_json")
+                or analysis_row.get("issues_json")
+                or analysis_row.get("prayers_json")
+            )
+        )
+
+        db.set_clerk_status(cd["id"], "running")
+        try:
+            if has_analysis:
+                submission = run_clerk(
+                    model=model,
+                    party_role=cd["party_role"],
+                    document_type=cd["document_type"],
+                    plaint_data=plaint_data,
+                    pre_extracted_data=analysis_row,
+                )
+            else:
+                clerk_text = _format_tree_for_analyst(cd["doc_id"])
+                submission = run_clerk(
+                    model=model,
+                    party_role=cd["party_role"],
+                    document_type=cd["document_type"],
+                    document_text=clerk_text,
+                    plaint_data=plaint_data,
+                )
+            db.save_clerk_output(cd["id"], submission.model_dump_json())
+        except Exception as exc:
+            db.set_clerk_status(cd["id"], "error")
+            log.error("Clerk error | case_doc_id=%s | %s", cd["id"], exc)
+            return cd["id"], str(exc)
+
+        db.set_verifier_status(cd["id"], "running")
+        try:
+            if has_analysis:
+                audit = run_verifier(
+                    model=model,
+                    party_role=cd["party_role"],
+                    document_type=cd["document_type"],
+                    submission=submission,
+                    pre_extracted_data=analysis_row,
+                )
+            else:
+                raw_text = _get_document_text(cd["doc_id"])
+                audit = run_verifier(
+                    model=model,
+                    party_role=cd["party_role"],
+                    document_type=cd["document_type"],
+                    submission=submission,
+                    document_text=raw_text,
+                )
+            db.save_verifier_output(cd["id"], audit.model_dump_json())
+        except Exception as exc:
+            db.set_verifier_status(cd["id"], "error")
+            log.warning("Verifier error (non-fatal) | case_doc_id=%s | %s", cd["id"], exc)
+
+        return cd["id"], None
+
+    with ThreadPoolExecutor(max_workers=min(len(case_docs), 4)) as pool:
+        futures = {pool.submit(_clerk_then_verify, cd): cd for cd in case_docs}
+        for fut in as_completed(futures):
+            _, err = fut.result()
+            if err:
+                errors.append(err)
+
+    if errors:
+        db.update_case_status(case_id, "error", "; ".join(errors))
+        raise RuntimeError(f"Clerk stage failed for case {case_id}: {errors}")
+
+    try:
+        fresh_docs = db.get_case_documents(case_id)
+        submissions = _merge_clerk_outputs(fresh_docs)
+        if submissions:
+            audit = run_citation_auditor(model=model, submissions=submissions)
+            db.save_citation_audit(case_id, audit.model_dump_json())
+    except Exception as exc:
+        log.warning("Citation Auditor failed (non-fatal) | case_id=%s | %s", case_id, exc)
+
+    db.update_case_status(case_id, "verifier_done")
+    log.info("Pipeline CLERK+VERIFY DONE (LEGACY) | case_id=%s", case_id)
+
+
+def run_pipeline_procedural(case_id: int):
+    """
+    LEGACY: Procedural analysis is now embedded in the Registrar stage.
+    This function reads the adversarial_matrix and synthesises a sifted_matrix
+    from the embedded per-issue procedural flags, preserving backward compatibility.
+    Status: procedural_running → procedural_done
+    """
+    log.info("Pipeline PROCEDURAL (LEGACY COMPAT) START | case_id=%s", case_id)
+
+    result = db.get_case_result(case_id)
+    if not result or not result.get("adversarial_matrix"):
+        db.update_case_status(case_id, "error", "No adversarial matrix found.")
+        raise ValueError(f"Case {case_id}: adversarial_matrix not found.")
+
+    db.update_case_status(case_id, "procedural_running")
+
+    matrix = AdversarialMatrix.model_validate_json(result["adversarial_matrix"])
+
+    issues_to_proceed = [i.issue_id for i in matrix.framed_issues if i.proceed]
+    issues_flagged    = [i.issue_id for i in matrix.framed_issues if not i.proceed]
+
+    # If no procedural flags are embedded (old matrix), mark all as proceed
+    if not any(not i.proceed for i in matrix.framed_issues):
+        issues_to_proceed = [i.issue_id for i in matrix.framed_issues]
+        issues_flagged = []
+
+    sifted = {
+        "adversarial_matrix": matrix.model_dump(),
+        "procedural_analysis": {
+            "issues_to_proceed": issues_to_proceed,
+            "issues_flagged": issues_flagged,
+        },
+    }
+    db.save_sifted_matrix(case_id, json.dumps(sifted))
+    db.update_case_status(case_id, "procedural_done")
+    log.info(
+        "Pipeline PROCEDURAL (COMPAT) DONE | case_id=%s | proceed=%d | flagged=%d",
+        case_id, len(issues_to_proceed), len(issues_flagged),
+    )
+
 
 def run_pipeline_drafter(case_id: int, forum: str = "", jurisdiction_style: str = "indian_high_court"):
     """
-    Format the DraftCourtOrder into jurisdiction-appropriate court order prose.
-    Requires draft_court_order to exist in case_results (judge_done).
-    Status: drafter_running → complete
-
-    Args:
-        case_id:             The case to draft
-        forum:               Court name/location (e.g. "High Court of Bombay at Mumbai")
-        jurisdiction_style:  "indian_high_court" | "supreme_court" | "district_court" | "custom"
+    LEGACY: The Drafter is now a template renderer called automatically at the end
+    of run_pipeline_judge(). This function is retained for backward compatibility
+    but simply calls the template renderer if a DraftCourtOrder exists.
     """
-    log.info("Pipeline DRAFTER START | case_id=%s | style=%s", case_id, jurisdiction_style)
+    log.info("Pipeline DRAFTER (LEGACY) START | case_id=%s", case_id)
 
     result = db.get_case_result(case_id)
     if not result or not result.get("draft_court_order"):
         db.update_case_status(case_id, "error", "No draft court order found.")
-        raise ValueError(f"Case {case_id}: draft_court_order not found in case_results.")
+        raise ValueError(f"Case {case_id}: draft_court_order not found.")
 
     db.update_case_status(case_id, "drafter_running")
 
     case = db.get_case(case_id)
-    model = case["model"]
     case_title = case["title"]
-    _forum = forum or case_title  # fall back to case title as forum hint
+    _forum = forum or case_title
 
     draft_order = DraftCourtOrder.model_validate_json(result["draft_court_order"])
     formal_order = run_drafter(
-        model=model,
+        model=case["model"],
         case_title=case_title,
         forum=_forum,
         jurisdiction_style=jurisdiction_style,
@@ -647,9 +834,5 @@ def run_pipeline_drafter(case_id: int, forum: str = "", jurisdiction_style: str 
 
     db.save_formal_court_order(case_id, formal_order.model_dump_json())
     db.update_case_status(case_id, "complete")
-    log.info(
-        "Pipeline DRAFTER DONE | case_id=%s | body_length=%d chars",
-        case_id,
-        len(formal_order.body),
-    )
+    log.info("Pipeline DRAFTER (LEGACY) DONE | case_id=%s", case_id)
     return formal_order

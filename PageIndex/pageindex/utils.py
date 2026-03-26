@@ -382,6 +382,80 @@ def add_preface_if_needed(data):
 
 
 
+def _blocks_to_text(page) -> str:
+    """
+    Convert a PyMuPDF page to text using layout-aware block sorting.
+
+    Blocks are sorted by (y-band, x0) so multi-column pages are read in
+    natural reading order (left column top-to-bottom, then right column)
+    instead of left-to-right across both columns simultaneously.
+
+    Y-band tolerance: 20pt — two blocks within 20pt of each other vertically
+    are treated as being on the same 'row' and sorted by x-position.
+    """
+    # block format: (x0, y0, x1, y1, text, block_no, block_type)
+    # block_type 0 = text, 1 = image
+    blocks = page.get_text("blocks")
+    text_blocks = [(x0, y0, x1, y1, text.strip())
+                   for x0, y0, x1, y1, text, *_ in blocks
+                   if isinstance(text, str) and text.strip()]
+    if not text_blocks:
+        return ""
+
+    # Detect columns: if x0 values form two clear clusters we treat as 2-col.
+    # Simple heuristic: page midpoint separates left vs right column.
+    page_width = page.rect.width
+    midpoint = page_width / 2
+
+    # Build (column_index, y0, x0, text) tuples and sort
+    Y_BAND = 20  # points — vertical tolerance for "same row"
+
+    def sort_key(b):
+        x0, y0, x1, y1, text = b
+        col = 0 if x0 < midpoint else 1
+        # Snap y0 to nearest band so slight vertical offsets don't reorder blocks
+        band = round(y0 / Y_BAND)
+        return (col, band, x0)
+
+    text_blocks.sort(key=sort_key)
+    return "\n".join(t for *_, t in text_blocks)
+
+
+def _tables_to_markdown(pdf_path, page_num: int) -> list[str]:
+    """
+    Extract tables from a single page using pdfplumber and return them as
+    Markdown table strings.  Returns an empty list if pdfplumber is not
+    installed or no tables are found.
+    """
+    try:
+        import pdfplumber
+    except ImportError:
+        return []
+
+    tables_md = []
+    try:
+        with pdfplumber.open(pdf_path) as pdf:
+            if page_num >= len(pdf.pages):
+                return []
+            page = pdf.pages[page_num]
+            for table in page.extract_tables():
+                if not table:
+                    continue
+                rows_md = []
+                for i, row in enumerate(table):
+                    # Replace None cells with empty string
+                    cells = [str(c).replace("\n", " ") if c is not None else "" for c in row]
+                    rows_md.append("| " + " | ".join(cells) + " |")
+                    if i == 0:
+                        # Header separator
+                        rows_md.append("| " + " | ".join("---" for _ in cells) + " |")
+                if rows_md:
+                    tables_md.append("\n".join(rows_md))
+    except Exception as e:
+        logging.warning("pdfplumber table extraction failed on page %d: %s", page_num + 1, e)
+    return tables_md
+
+
 def get_page_tokens(pdf_path, model=None, pdf_parser="PyPDF2"):
     if pdf_parser == "PyPDF2":
         pdf_reader = PyPDF2.PdfReader(pdf_path)
@@ -402,6 +476,25 @@ def get_page_tokens(pdf_path, model=None, pdf_parser="PyPDF2"):
             page_text = page.get_text()
             token_length = litellm.token_counter(model=model, text=page_text)
             page_list.append((page_text, token_length))
+    elif pdf_parser == "layout":
+        # Layout-aware extraction: PyMuPDF blocks (column-ordered) + pdfplumber tables
+        if isinstance(pdf_path, BytesIO):
+            doc = pymupdf.open(stream=pdf_path, filetype="pdf")
+            plumber_path = None  # pdfplumber can't use BytesIO here easily
+        else:
+            doc = pymupdf.open(pdf_path)
+            plumber_path = pdf_path
+        page_list = []
+        for page_num, page in enumerate(doc):
+            # 1. Layout-aware text via blocks
+            text = _blocks_to_text(page)
+            # 2. Append pdfplumber tables as Markdown (file path only)
+            if plumber_path:
+                tables = _tables_to_markdown(plumber_path, page_num)
+                if tables:
+                    text += "\n\n" + "\n\n".join(tables)
+            token_length = litellm.token_counter(model=model, text=text)
+            page_list.append((text, token_length))
     elif pdf_parser == "ocrmypdf":
         from .ocr import extract_pages as _ocr_extract
         return _ocr_extract(pdf_path, model=model)

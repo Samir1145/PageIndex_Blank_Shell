@@ -16,6 +16,11 @@ env/
 .env
 *.env
 
+# Indian Kanoon API Keys (keep secret)
+indian_kanoon_private.pem
+indian_kanoon_public.pem
+*.pem
+
 # Database & uploads
 PageIndex/pageindex.db
 PageIndex/uploads/
@@ -36,3 +41,8 @@ frontend/.vite/
 .idea/
 *.swp
 *.swo
+
+# Indian Kanoon API Keys (security - never commit these)
+indian_kanoon_private.pem
+indian_kanoon_public.pem
+*indian_kanoon*.pem

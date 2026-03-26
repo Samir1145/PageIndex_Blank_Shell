@@ -3,9 +3,12 @@ judge/schema.py
 ~~~~~~~~~~~~~~~
 Output schemas for the Judge Agent.
 
-The Judge runs in two phases:
-  1. run_judge_on_issue() — one IRAC call per issue → ReasonedDecision
-  2. run_judge_final_order() — synthesises all decisions → DraftCourtOrder
+The optimized Judge runs in a single call:
+  run_judge() — IRAC on all issues + final order in one pass → DraftCourtOrder
+
+Legacy two-phase API is retained for backward compatibility:
+  run_judge_on_issue() — one IRAC call per issue → ReasonedDecision
+  run_judge_final_order() — synthesises all decisions → DraftCourtOrder
 
 DraftCourtOrder is the Judge's final product. It flows into the Drafter Agent.
 """
@@ -37,10 +40,10 @@ class ReasonedDecision(BaseModel):
 
 class DraftCourtOrder(BaseModel):
     """
-    Final output of the Judge Agent — synthesised from all per-issue ReasonedDecisions.
+    Final output of the Judge Agent — all IRAC decisions + final order in one pass.
 
-    Produced by:  Judge Agent  (stage 6)
-    Consumed by:  Drafter Agent (stage 7) — to be formatted into formal prose
+    Produced by:  Judge Agent  (stage 4 in 4-agent pipeline)
+    Consumed by:  Drafter Agent (template formatting — no LLM call)
     """
     case_title:        str                   = Field(description="The human-readable case name.")
     background_facts:  str                   = Field(description="Cohesive narrative of undisputed facts.")

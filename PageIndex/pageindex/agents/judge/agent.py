@@ -1,15 +1,16 @@
 """
 judge/agent.py
 ~~~~~~~~~~~~~~
-Judge Agent — Stage 6 of the Adversarial Pipeline.
+Judge Agent — Stage 4 of the 4-Agent Pipeline.
 
-Runs in two phases:
-  1. run_judge_on_issue() — one IRAC call per cleared issue (sequential)
-  2. run_judge_final_order() — synthesises all decisions into a final order paragraph
+Optimized to a single LLM call that handles all cleared issues + final order
+in one pass, replacing the previous N+1 sequential calls.
 
-Both use the powerful model tier at temperature=0.
+Public API (new):
+    run_judge(model, case_title, background_facts, issues,
+              citation_audit_summary="") -> DraftCourtOrder
 
-Public API:
+Legacy API (retained for backward compatibility):
     run_judge_on_issue(model, case_title, background_facts, issue) -> ReasonedDecision
     run_judge_final_order(model, case_title, background_facts, reasoned_decisions) -> str
 """
@@ -37,6 +38,78 @@ log = logging.getLogger(__name__)
 _DIR = Path(__file__).parent   # pageindex/agents/judge/
 
 
+# ---------------------------------------------------------------------------
+# New single-call API
+# ---------------------------------------------------------------------------
+
+def run_judge(
+    model: str,
+    case_title: str,
+    background_facts: str,
+    issues: list[FramedIssue],
+    citation_audit_summary: str = "",
+) -> DraftCourtOrder:
+    """
+    Adjudicate all cleared issues and produce a final order in a single LLM call.
+
+    Args:
+        model:                  LiteLLM model string (fallback if config tier absent)
+        case_title:             Human-readable case name
+        background_facts:       Narrative of undisputed facts (from AdversarialMatrix)
+        issues:                 FramedIssues with proceed=True (cleared by Registrar)
+        citation_audit_summary: Optional citation audit findings for weighting precedents
+
+    Returns:
+        DraftCourtOrder with all ReasonedDecisions + final_order
+    """
+    _model = _resolve_model("powerful", model)
+    _temp  = _agent_temperature("judge")
+
+    log.info("Judge Agent (single-call) | issues=%d | model=%s", len(issues), _model)
+
+    citation_audit_section = ""
+    if citation_audit_summary:
+        citation_audit_section = (
+            "## Citation Audit Findings\n\n"
+            "The Citation Auditor independently verified case-law citations relied on by both parties.\n"
+            "Use these findings to calibrate your reliance on cited precedents:\n\n"
+            + citation_audit_summary
+            + "\n\nWhen a citation is marked **not found** or **misrepresented**, discount it. "
+            "When marked **unverified** (API unavailable), treat as unconfirmed."
+        )
+
+    prompt = load_file_prompt(
+        _DIR / "task.md",
+        case_title=case_title,
+        background_facts=background_facts,
+        issues_json=json.dumps([i.model_dump() for i in issues], indent=2),
+        citation_audit_section=citation_audit_section,
+    )
+
+    result: DraftCourtOrder = _chat(
+        _model, prompt, DraftCourtOrder,
+        system=load_skills_file(_DIR / "skills.md"),
+        temperature=_temp,
+        _label="judge",
+    )
+
+    # Ensure case_title and background_facts are set (the model should set them but be safe)
+    result.case_title = case_title
+    if not result.background_facts:
+        result.background_facts = background_facts
+
+    log.info(
+        "Judge Agent done | issues_decided=%d | final_order_length=%d chars",
+        len(result.reasoned_decisions),
+        len(result.final_order),
+    )
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Legacy API — retained for backward compatibility
+# ---------------------------------------------------------------------------
+
 def run_judge_on_issue(
     model: str,
     case_title: str,
@@ -45,23 +118,13 @@ def run_judge_on_issue(
     citation_audit_summary: str = "",
 ) -> ReasonedDecision:
     """
-    Apply IRAC reasoning to a single framed issue.
-
-    Args:
-        model:                  LiteLLM model string (fallback if config tier absent)
-        case_title:             Human-readable case name
-        background_facts:       Narrative of undisputed facts (from AdversarialMatrix)
-        issue:                  A single FramedIssue — must be in issues_to_proceed
-        citation_audit_summary: Optional summary of Citation Auditor findings to inform
-                                the Judge's weighting of disputed/unverified citations.
-
-    Returns:
-        ReasonedDecision (Issue, Rule, Application, Conclusion)
+    LEGACY: Apply IRAC reasoning to a single framed issue.
+    New code should use run_judge() for a single-pass multi-issue call.
     """
     _model = _resolve_model("powerful", model)
     _temp  = _agent_temperature("judge")
 
-    log.info("Judge Agent (IRAC) | issue_id=%s | model=%s", issue.issue_id, _model)
+    log.info("Judge Agent (IRAC legacy) | issue_id=%s | model=%s", issue.issue_id, _model)
 
     citation_audit_section = ""
     if citation_audit_summary:
@@ -100,21 +163,13 @@ def run_judge_final_order(
     reasoned_decisions: list[ReasonedDecision],
 ) -> str:
     """
-    Synthesise all per-issue ReasonedDecisions into a final order paragraph.
-
-    Args:
-        model:              LiteLLM model string (fallback if config tier absent)
-        case_title:         Human-readable case name
-        background_facts:   Narrative of undisputed facts
-        reasoned_decisions: All per-issue IRAC outputs
-
-    Returns:
-        final_order string — the ultimate disposition paragraph
+    LEGACY: Synthesise all per-issue ReasonedDecisions into a final order paragraph.
+    New code should use run_judge() which produces the final_order in the same call.
     """
     _model = _resolve_model("powerful", model)
     _temp  = _agent_temperature("judge")
 
-    log.info("Judge Agent (final order) | issues=%d | model=%s", len(reasoned_decisions), _model)
+    log.info("Judge Agent (final order legacy) | issues=%d | model=%s", len(reasoned_decisions), _model)
 
     prompt = load_file_prompt(
         _DIR / "task_final_order.md",
