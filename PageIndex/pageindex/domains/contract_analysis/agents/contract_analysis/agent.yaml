@@ -1,0 +1,427 @@
+# Contract Analysis Domain Configuration
+# Specialized agents for contract review, risk assessment, and drafting
+
+domain: contract-analysis
+domain_version: "1.0.0"
+description: "Multi-agent contract intelligence platform for extraction, analysis, comparison, and drafting"
+
+# Model Tier Assignments
+models:
+  fast: "claude-haiku-4-5-20251001"          # Extraction, closing specialist
+  balanced: "claude-sonnet-4-6"              # Risk assessment, comparison, verification
+  powerful: "claude-opus-4-6"                # Amendment drafting, complex synthesis
+
+# Agent Definitions
+agents:
+  extractor:
+    name: "Contract Extractor"
+    description: "Extract dates, clauses, commercial terms, and legal/structural terms from agreements"
+    model_tier: "fast"
+    temperature: 0
+    max_tokens: 4000
+    skills_file: "skills/extractor_skills.md"
+    task_templates:
+      - "extract_dates"
+      - "extract_commercial_terms"
+      - "extract_legal_terms"
+    outputs:
+      - schema: "ExtractedDates"
+      - schema: "CommercialTerms"
+      - schema: "LegalTerms"
+    parallelizable: true
+
+  risk_assessor:
+    name: "Risk Assessor"
+    description: "Analyze contracts for legal, commercial, and operational risks with severity ratings"
+    model_tier: "balanced"
+    temperature: 0
+    max_tokens: 6000
+    skills_file: "skills/risk_assessor_skills.md"
+    task_templates:
+      - "assess_risks"
+    outputs:
+      - schema: "RiskAssessment"
+    dependencies:
+      - agent: "extractor"
+        reason: "Uses extracted clauses for context"
+
+  comparator:
+    name: "Document Comparator"
+    description: "Compare multiple contract versions or similar agreements to identify differences and inconsistencies"
+    model_tier: "balanced"
+    temperature: 0
+    max_tokens: 6000
+    skills_file: "skills/comparator_skills.md"
+    task_templates:
+      - "compare_documents"
+      - "compare_versions"
+    outputs:
+      - schema: "DocumentComparison"
+    requires_multiple_inputs: true
+
+  deal_verifier:
+    name: "Deal Verifier"
+    description: "Verify that finalized agreement reflects negotiated deal terms from term sheet, LOI, or MOU"
+    model_tier: "balanced"
+    temperature: 0
+    max_tokens: 5000
+    skills_file: "skills/deal_verifier_skills.md"
+    task_templates:
+      - "verify_deal_terms"
+    outputs:
+      - schema: "DealVerificationReport"
+    requires_multiple_inputs: true
+    dependencies:
+      - agent: "extractor"
+        reason: "Uses extracted terms for verification"
+
+  drafter:
+    name: "Amendment Drafter"
+    description: "Generate amendments and new agreements based on precedent documents and requested changes"
+    model_tier: "powerful"
+    temperature: 0.2
+    max_tokens: 8000
+    skills_file: "skills/drafter_skills.md"
+    task_templates:
+      - "draft_amendment"
+      - "draft_from_precedent"
+    outputs:
+      - schema: "DraftedAmendment"
+      - schema: "DraftedAgreement"
+    dependencies:
+      - agent: "extractor"
+        reason: "Uses existing agreement structure"
+      - agent: "risk_assessor"
+        reason: "Considers identified risks in drafting"
+
+  closing_specialist:
+    name: "Closing Specialist"
+    description: "Generate comprehensive closing checklists and transaction coordination lists"
+    model_tier: "fast"
+    temperature: 0
+    max_tokens: 4000
+    skills_file: "skills/closing_specialist_skills.md"
+    task_templates:
+      - "generate_checklist"
+    outputs:
+      - schema: "ClosingChecklist"
+    dependencies:
+      - agent: "extractor"
+        reason: "Uses dates and deadlines from extraction"
+
+# Workflow Definitions
+workflows:
+  quick_extraction:
+    name: "Quick Extraction"
+    description: "Fast extraction of dates, commercial terms, and legal terms"
+    agents: ["extractor"]
+    parallelization: "extract_dates, extract_commercial_terms, extract_legal_terms (parallel)"
+    estimated_time: "2-3 minutes"
+    use_cases:
+      - "Get quick overview of contract"
+      - "Extract key clauses for summary"
+      - "Build contract database"
+
+  full_review:
+    name: "Full Contract Review"
+    description: "Complete contract analysis including extraction, risk assessment, and amendment suggestions"
+    agents: ["extractor", "risk_assessor", "drafter"]
+    sequence: "extractor → risk_assessor → drafter"
+    estimated_time: "5-10 minutes"
+    use_cases:
+      - "Comprehensive contract review"
+      - "Vendor agreement evaluation"
+      - "Generate risk mitigation recommendations"
+
+  deal_verification:
+    name: "Deal Verification"
+    description: "Verify finalized agreement reflects original deal terms"
+    agents: ["extractor", "deal_verifier"]
+    sequence: "extractor → deal_verifier"
+    estimated_time: "3-5 minutes"
+    requires:
+      - finalized_agreement
+      - deal_terms_document
+    use_cases:
+      - "M&A due diligence"
+      - "Verify term sheet reflected in final agreement"
+      - "Deal sign-off checklist"
+
+  multi_document_comparison:
+    name: "Multi-Document Comparison"
+    description: "Compare multiple versions or similar agreements to identify changes"
+    agents: ["extractor", "comparator"]
+    sequence: "extractor → comparator"
+    estimated_time: "3-5 minutes"
+    requires_minimum_files: 2
+    use_cases:
+      - "Track contract revisions"
+      - "Compare vendor proposals"
+      - "Identify negotiation changes"
+
+  amendment_generation:
+    name: "Amendment Generation"
+    description: "Generate well-formatted amendments based on precedent and requested changes"
+    agents: ["extractor", "drafter"]
+    sequence: "extractor → drafter"
+    estimated_time: "5 minutes"
+    requires:
+      - base_agreement
+      - change_instructions
+    use_cases:
+      - "Quick amendment drafting"
+      - "Update agreements with new terms"
+      - "Maintain version control"
+
+  closing_coordination:
+    name: "Closing Coordination"
+    description: "Generate closing checklist with task assignments and deadlines"
+    agents: ["extractor", "closing_specialist"]
+    sequence: "extractor → closing_specialist"
+    estimated_time: "3-5 minutes"
+    requires:
+      - deal_terms
+      - transaction_documents
+    use_cases:
+      - "M&A transaction closing"
+      - "Real estate closing coordination"
+      - "Complex transaction management"
+
+# Extraction Configuration
+extractions:
+  dates_and_deadlines:
+    agent: "extractor"
+    includes:
+      - effective_date
+      - expiration_date
+      - renewal_dates
+      - termination_dates
+      - notice_deadlines
+      - payment_deadlines
+      - compliance_deadlines
+      - milestone_dates
+
+  commercial_terms:
+    agent: "extractor"
+    includes:
+      - pricing
+      - payment_terms
+      - service_levels
+      - warranties
+      - performance_metrics
+      - volume_commitments
+      - discount_structures
+      - adjustment_mechanisms
+
+  legal_structural_terms:
+    agent: "extractor"
+    includes:
+      - governing_law
+      - jurisdiction
+      - dispute_resolution
+      - arbitration
+      - mediation
+      - termination_rights
+      - termination_fees
+      - indemnification
+      - liability_caps
+      - confidentiality
+      - intellectual_property
+      - non_compete
+      - assignment_rights
+      - force_majeure
+      - notices
+      - entire_agreement
+
+# Risk Assessment Configuration
+risk_assessment:
+  severity_levels:
+    - CRITICAL: "Immediate action required, potential deal-breaker"
+    - HIGH: "Significant issue, strongly recommend addressing"
+    - MEDIUM: "Notable risk, should be negotiated if possible"
+    - LOW: "Minor issue, can be accepted with awareness"
+
+  risk_categories:
+    - FINANCIAL: "Liability exposure, pricing terms, payment obligations"
+    - LEGAL: "Governing law, dispute resolution, compliance risks"
+    - OPERATIONAL: "Service levels, performance metrics, SLAs"
+    - STRATEGIC: "Competitive restrictions, term length, exclusivity"
+    - COMPLIANCE: "Regulatory requirements, data protection, audit rights"
+
+  mitigation_strategies:
+    - add_liability_cap
+    - extend_notice_period
+    - add_performance_guarantees
+    - clarify_definitions
+    - add_termination_rights
+    - modify_payment_terms
+    - add_audit_rights
+    - restrict_assignment
+
+# Comparison Configuration
+comparison:
+  focus_areas:
+    - key_terms
+    - commercial_terms
+    - legal_terms
+    - pricing_changes
+    - scope_changes
+    - obligation_changes
+    - liability_changes
+
+  significance_levels:
+    - CRITICAL: "Changes fundamental deal economics or rights"
+    - HIGH: "Changes material obligations or protections"
+    - MEDIUM: "Changes notable but not fundamental"
+    - LOW: "Minor wording or clarification changes"
+
+# Drafting Configuration
+drafting:
+  amendment_styles:
+    - RESTATEMENT: "Restate entire sections with changes"
+    - MARK_CHANGES: "Show deletions and insertions"
+    - CLEAN: "Show only final text"
+
+  precedent_usage:
+    - preserve_structure: true
+    - preserve_numbering: true
+    - preserve_definitions: true
+    - preserve_cross_references: true
+
+# Status Machine for Contract Analysis
+status_machine:
+  states:
+    - pending: "Awaiting processing"
+    - extraction_running: "Extracting contract data"
+    - extraction_done: "Extraction complete"
+    - risk_assessment_running: "Analyzing risks"
+    - risk_assessment_done: "Risk analysis complete"
+    - comparison_running: "Comparing documents"
+    - comparison_done: "Comparison complete"
+    - verification_running: "Verifying deal terms"
+    - verification_done: "Verification complete"
+    - drafting_running: "Drafting amendments"
+    - drafting_done: "Drafting complete"
+    - closing_prep_running: "Preparing closing checklist"
+    - closing_prep_done: "Closing checklist ready"
+    - review_pending: "Awaiting human review"
+    - review_approved: "Approved for execution"
+    - review_rejected: "Rejected, returned for revision"
+    - complete: "Analysis complete"
+    - error: "Processing failed"
+
+  transitions:
+    pending:
+      - extraction_running
+      - risk_assessment_running
+      - comparison_running
+
+    extraction_running:
+      - extraction_done
+      - error
+
+    extraction_done:
+      - risk_assessment_running
+      - comparison_running
+      - verification_running
+      - drafting_running
+      - closing_prep_running
+      - review_pending
+      - complete
+
+    risk_assessment_running:
+      - risk_assessment_done
+      - error
+
+    risk_assessment_done:
+      - drafting_running
+      - review_pending
+      - complete
+
+    drafting_running:
+      - drafting_done
+      - error
+
+    drafting_done:
+      - review_pending
+      - complete
+
+    review_pending:
+      - review_approved
+      - review_rejected
+
+    review_approved:
+      - complete
+
+    review_rejected:
+      - extraction_running
+      - drafting_running
+
+# Human Review Gates
+review_gates:
+  after_risk_assessment: true
+  after_comparison: false
+  after_verification: true
+  after_drafting: true
+  before_execution: true
+
+# Performance Metrics
+performance:
+  extraction_accuracy_target: "95%+"
+  risk_detection_coverage: "90%+"
+  comparison_accuracy: "98%+"
+  amendment_quality_rating: "4.5/5"
+  average_processing_time:
+    quick_extraction: "2-3 minutes"
+    full_review: "5-10 minutes"
+    risk_assessment: "3-5 minutes"
+    amendment_generation: "5 minutes"
+    closing_coordination: "3-5 minutes"
+
+# Logging and Audit
+logging:
+  log_all_extractions: true
+  log_risk_assessments: true
+  log_comparisons: true
+  log_verifications: true
+  log_drafting_changes: true
+  audit_trail_retention: "7 years"
+  export_formats:
+    - JSON
+    - PDF
+    - DOCX
+    - CSV
+
+# Integration Points
+integrations:
+  document_management:
+    - SharePoint
+    - OneDrive
+    - Google Drive
+    - Box
+
+  workflow_systems:
+    - Jira
+    - Asana
+    - Monday.com
+    - Workato
+
+  legal_tools:
+    - DealRoom
+    - Citrix ShareFile
+    - iManage
+
+  notification:
+    - Email
+    - Slack
+    - Microsoft Teams
+    - Webhook
+
+# Customization Options
+customization:
+  enable_custom_risk_categories: true
+  enable_custom_extraction_fields: true
+  enable_custom_workflows: true
+  enable_clause_library: false  # Future feature
+  enable_redline_tracking: false  # Future feature
+  enable_compliance_mapping: false  # Future feature

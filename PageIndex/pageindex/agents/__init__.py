@@ -1,46 +1,46 @@
 """
-agents/__init__.py
-~~~~~~~~~~~~~~~~~~
-Re-exports every pipeline agent function so pipeline.py can do:
+agents/__init__.py (Compatibility Layer)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Re-exports every pipeline agent function from the new domain-based structure.
+
+This provides backward compatibility so pipeline.py can continue to do:
 
     from pageindex.agents import run_analyst, run_registrar, ...
 
-The real implementations live in each agent's subfolder:
+The real implementations now live in domain-specific folders under:
 
-    agents/analyst/agent.py                     →  run_analyst()                    [NEW — replaces clerk+verifier]
-    agents/clerk/agent.py                       →  run_clerk()                      [legacy]
-    agents/verifier/agent.py                    →  run_verifier()                   [legacy]
-    agents/citation_auditor/agent.py            →  run_citation_auditor()
-    agents/registrar/agent.py                   →  run_registrar()                  [now absorbs procedural]
-    agents/devils_advocate/agent.py             →  run_devils_advocate()
-    agents/judge/agent.py                       →  run_judge()                      [NEW — single-call]
-                                                →  run_judge_on_issue()             [legacy]
-                                                →  run_judge_final_order()          [legacy]
-    agents/drafter/agent.py                     →  run_drafter()                   [now template renderer, no LLM]
-    agents/resolution_plan_extractor/agent.py   →  run_resolution_plan_extractor()  [3-pass IBC RP extraction]
-    agents/doc_extractor/agent.py               →  run_doc_extractor()              [legacy court plaint extractor]
+    domains/legal_adjudication/agents/
+    domains/ibc_resolution_verification/agents/
+    domains/contract_analysis/agents/
+    domains/document_analysis/agents/
 """
 
-from .analyst.agent                       import run_analyst
-from .resolution_plan_extractor.agent     import run_resolution_plan_extractor
-from .doc_extractor.agent                 import run_doc_extractor
-from .clerk.agent              import run_clerk
-from .verifier.agent           import run_verifier
-from .citation_auditor.agent   import run_citation_auditor
-from .registrar.agent          import run_registrar
-from .devils_advocate.agent    import run_devils_advocate
-from .judge.agent              import run_judge, run_judge_on_issue, run_judge_final_order
-from .drafter.agent            import run_drafter
-from .note_builder.agent       import run_note_builder
-from .facts_extractor.agent      import run_facts_extractor
-from .citations_extractor.agent  import run_citations_extractor
-from .issues_extractor.agent     import run_issues_extractor
-from .prayers_extractor.agent    import run_prayers_extractor
-from .plaint_extractor.agent     import run_plaint_extractor
-from .doc_chat.agent             import run_doc_chat
-from .case_counsel.agent         import run_case_counsel
-from .timeline.agent             import run_timeline_extractor
-from .intake.agent               import run_intake_agent, run_intake_agent_sync
+# Legal Adjudication Domain
+from pageindex.domains.legal_adjudication.agents.analyst.agent import run_analyst
+from pageindex.domains.legal_adjudication.agents.registrar.agent import run_registrar
+from pageindex.domains.legal_adjudication.agents.citation_auditor.agent import run_citation_auditor
+from pageindex.domains.legal_adjudication.agents.citations_extractor.agent import run_citations_extractor
+from pageindex.domains.legal_adjudication.agents.clerk.agent import run_clerk
+from pageindex.domains.legal_adjudication.agents.verifier.agent import run_verifier
+from pageindex.domains.legal_adjudication.agents.devils_advocate.agent import run_devils_advocate
+from pageindex.domains.legal_adjudication.agents.judge.agent import run_judge, run_judge_on_issue, run_judge_final_order
+from pageindex.domains.legal_adjudication.agents.drafter.agent import run_drafter
+from pageindex.domains.legal_adjudication.agents.issues_extractor.agent import run_issues_extractor
+from pageindex.domains.legal_adjudication.agents.case_counsel.agent import run_case_counsel
+from pageindex.domains.legal_adjudication.agents.timeline.agent import run_timeline_extractor
+
+# IBC Resolution Verification Domain
+from pageindex.domains.ibc_resolution_verification.agents.intake.agent import run_intake_agent, run_intake_agent_sync
+from pageindex.domains.ibc_resolution_verification.agents.resolution_plan_extractor.agent import run_resolution_plan_extractor
+from pageindex.domains.ibc_resolution_verification.agents.eligibility_29a.agent import run_section_29a_check_sync
+
+# Document Analysis Domain
+from pageindex.domains.document_analysis.agents.doc_extractor.agent import run_doc_extractor
+from pageindex.domains.document_analysis.agents.note_builder.agent import run_note_builder
+from pageindex.domains.document_analysis.agents.doc_chat.agent import run_doc_chat
+from pageindex.domains.document_analysis.agents.facts_extractor.agent import run_facts_extractor
+from pageindex.domains.document_analysis.agents.prayers_extractor.agent import run_prayers_extractor
+from pageindex.domains.document_analysis.agents.plaint_extractor.agent import run_plaint_extractor
 
 __all__ = [
     "run_analyst",

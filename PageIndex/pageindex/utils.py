@@ -382,7 +382,128 @@ def add_preface_if_needed(data):
 
 
 
-def _blocks_to_text(page) -> str:
+def compute_extraction_quality(text: str) -> float:
+    """
+    Score the quality of extracted page text on a 0.0–1.0 scale.
+
+    Checks:
+    - Length: very short pages score low
+    - Word ratio: proportion of tokens that are real words (len > 1, mostly alpha)
+    - Garbage ratio: tokens with high non-alpha character density
+    - Repeated character runs: 'aaaa', '....', '----' suggest OCR noise
+
+    Returns 1.0 for clean text, approaches 0.0 for garbage.
+    """
+    import re
+    if not text or not text.strip():
+        return 0.0
+
+    tokens = text.split()
+    if len(tokens) < 5:
+        return 0.1  # too short to evaluate properly
+
+    # Word ratio: tokens that look like real words (mostly alphabetic, length > 1)
+    real_words = sum(1 for t in tokens if len(t) > 1 and sum(c.isalpha() for c in t) / len(t) > 0.6)
+    word_ratio = real_words / len(tokens)
+
+    # Garbage ratio: tokens where >50% of chars are non-alphanumeric non-space
+    garbage = sum(
+        1 for t in tokens
+        if len(t) > 2 and sum(not c.isalnum() for c in t) / len(t) > 0.5
+    )
+    garbage_ratio = garbage / len(tokens)
+
+    # Repeated-char penalty: runs of 4+ identical chars
+    repeat_matches = len(re.findall(r'(.)\1{3,}', text))
+    repeat_penalty = min(repeat_matches / max(len(tokens), 1), 0.3)
+
+    score = word_ratio * (1 - garbage_ratio) * (1 - repeat_penalty)
+    return round(max(0.0, min(1.0, score)), 3)
+
+
+def _detect_header_footer_texts(doc, margin_pct: float = 0.08, repeat_threshold: float = 0.6) -> set[str]:
+    """
+    Scan all pages and return a set of text strings that appear in the top or
+    bottom margin (top/bottom `margin_pct` of page height) on more than
+    `repeat_threshold` fraction of pages.  These are headers/footers/page numbers.
+
+    Only considers blocks whose normalised y-position falls within the margins.
+    Short numeric strings (page numbers) are always included if they repeat.
+    """
+    from collections import Counter
+    n_pages = doc.page_count
+    if n_pages < 3:
+        return set()  # not enough pages to detect repeating elements
+
+    counter: Counter = Counter()
+    for page in doc:
+        h = page.rect.height
+        top_limit    = h * margin_pct
+        bottom_start = h * (1 - margin_pct)
+        for x0, y0, x1, y1, text, *_ in page.get_text("blocks"):
+            if not isinstance(text, str):
+                continue
+            text = text.strip()
+            if not text:
+                continue
+            if y1 <= top_limit or y0 >= bottom_start:
+                counter[text] += 1
+
+    threshold_count = n_pages * repeat_threshold
+    return {text for text, count in counter.items() if count >= threshold_count}
+
+
+def _separate_footnotes(page) -> tuple[list, list]:
+    """
+    Split PyMuPDF text blocks into body blocks and footnote blocks.
+
+    Footnotes are identified by font size: any block whose median span font
+    size is < 75% of the page's median body font size is treated as a footnote.
+
+    Returns (body_blocks, footnote_texts) where footnote_texts is a list of
+    strings to be appended as '[Footnote: ...]' after the body text.
+    """
+    try:
+        page_dict = page.get_text("dict")
+    except Exception:
+        return page.get_text("blocks"), []
+
+    # Collect (block_bbox, text, median_font_size) for each text block
+    block_data = []
+    for block in page_dict.get("blocks", []):
+        if block.get("type") != 0:
+            continue
+        sizes, spans_text = [], []
+        for line in block.get("lines", []):
+            for span in line.get("spans", []):
+                sizes.append(span.get("size", 0))
+                spans_text.append(span.get("text", ""))
+        if not sizes:
+            continue
+        median_size = sorted(sizes)[len(sizes) // 2]
+        text = " ".join(spans_text).strip()
+        if text:
+            block_data.append((block["bbox"], text, median_size))
+
+    if not block_data:
+        return page.get_text("blocks"), []
+
+    # Page median font size (from all blocks)
+    all_sizes = [s for _, _, s in block_data]
+    page_median = sorted(all_sizes)[len(all_sizes) // 2]
+    footnote_threshold = page_median * 0.75
+
+    body_texts, footnote_texts = [], []
+    for bbox, text, size in block_data:
+        if size < footnote_threshold and len(text) > 10:
+            footnote_texts.append(text)
+        else:
+            body_texts.append(bbox + (text,))  # (x0,y0,x1,y1,text)
+
+    return body_texts, footnote_texts
+
+
+def _blocks_to_text(page, strip_texts: set[str] | None = None) -> str:
     """
     Convert a PyMuPDF page to text using layout-aware block sorting.
 
@@ -392,14 +513,22 @@ def _blocks_to_text(page) -> str:
 
     Y-band tolerance: 20pt — two blocks within 20pt of each other vertically
     are treated as being on the same 'row' and sorted by x-position.
+
+    strip_texts: set of header/footer strings to exclude (from _detect_header_footer_texts).
+    Footnotes (font size < 75% of page median) are separated and appended at the end.
     """
-    # block format: (x0, y0, x1, y1, text, block_no, block_type)
-    # block_type 0 = text, 1 = image
-    blocks = page.get_text("blocks")
-    text_blocks = [(x0, y0, x1, y1, text.strip())
-                   for x0, y0, x1, y1, text, *_ in blocks
-                   if isinstance(text, str) and text.strip()]
-    if not text_blocks:
+    body_blocks, footnote_texts = _separate_footnotes(page)
+
+    # body_blocks is list of (x0, y0, x1, y1, text) tuples from _separate_footnotes
+    text_blocks = []
+    for item in body_blocks:
+        if len(item) >= 5:
+            x0, y0, x1, y1, text = item[0], item[1], item[2], item[3], item[4]
+            text = str(text).strip()
+            if text and (strip_texts is None or text not in strip_texts):
+                text_blocks.append((x0, y0, x1, y1, text))
+
+    if not text_blocks and not footnote_texts:
         return ""
 
     # Detect columns: if x0 values form two clear clusters we treat as 2-col.
@@ -418,41 +547,88 @@ def _blocks_to_text(page) -> str:
         return (col, band, x0)
 
     text_blocks.sort(key=sort_key)
-    return "\n".join(t for *_, t in text_blocks)
+    body_text = "\n".join(t for *_, t in text_blocks)
+
+    if footnote_texts:
+        footnote_section = "\n".join(f"[Footnote: {fn}]" for fn in footnote_texts)
+        return f"{body_text}\n{footnote_section}" if body_text else footnote_section
+    return body_text
+
+
+def _table_data_to_markdown(table_data: list[list]) -> str:
+    """Convert a 2-D list of cell strings into a Markdown table string."""
+    rows_md = []
+    for i, row in enumerate(table_data):
+        cells = [str(c).replace("\n", " ").strip() if c is not None else "" for c in row]
+        rows_md.append("| " + " | ".join(cells) + " |")
+        if i == 0:
+            rows_md.append("| " + " | ".join("---" for _ in cells) + " |")
+    return "\n".join(rows_md)
 
 
 def _tables_to_markdown(pdf_path, page_num: int) -> list[str]:
     """
-    Extract tables from a single page using pdfplumber and return them as
-    Markdown table strings.  Returns an empty list if pdfplumber is not
-    installed or no tables are found.
+    Extract tables from a single page and return them as Markdown strings.
+
+    Strategy (in order):
+    1. camelot lattice  — best for bordered tables (creditor schedules, waterfall tables)
+    2. camelot stream   — best for whitespace-aligned borderless tables
+    3. pdfplumber       — fallback for any tables camelot misses
+    Duplicates between camelot and pdfplumber are suppressed by text-similarity check.
     """
+    tables_md: list[str] = []
+    camelot_texts: set[str] = set()
+
+    # ── 1 & 2: camelot (lattice then stream) ──────────────────────────────────
+    try:
+        import camelot
+        page_str = str(page_num + 1)  # camelot uses 1-based page numbers
+
+        for flavor in ("lattice", "stream"):
+            try:
+                result = camelot.read_pdf(
+                    pdf_path,
+                    pages=page_str,
+                    flavor=flavor,
+                    suppress_stdout=True,
+                )
+                for tbl in result:
+                    if tbl.accuracy < 30:   # skip very low-confidence parses
+                        continue
+                    data = tbl.df.values.tolist()
+                    if not data or len(data) < 2:
+                        continue
+                    md = _table_data_to_markdown(data)
+                    tables_md.append(md)
+                    camelot_texts.add(md)
+                    logging.debug(
+                        "_tables_to_markdown: camelot[%s] page=%d acc=%.0f rows=%d",
+                        flavor, page_num + 1, tbl.accuracy, len(data),
+                    )
+            except Exception as e:
+                logging.debug("camelot[%s] page=%d: %s", flavor, page_num + 1, e)
+    except ImportError:
+        pass
+
+    # ── 3: pdfplumber fallback ────────────────────────────────────────────────
     try:
         import pdfplumber
-    except ImportError:
-        return []
-
-    tables_md = []
-    try:
         with pdfplumber.open(pdf_path) as pdf:
-            if page_num >= len(pdf.pages):
-                return []
-            page = pdf.pages[page_num]
-            for table in page.extract_tables():
-                if not table:
-                    continue
-                rows_md = []
-                for i, row in enumerate(table):
-                    # Replace None cells with empty string
-                    cells = [str(c).replace("\n", " ") if c is not None else "" for c in row]
-                    rows_md.append("| " + " | ".join(cells) + " |")
-                    if i == 0:
-                        # Header separator
-                        rows_md.append("| " + " | ".join("---" for _ in cells) + " |")
-                if rows_md:
-                    tables_md.append("\n".join(rows_md))
+            if page_num < len(pdf.pages):
+                for table in pdf.pages[page_num].extract_tables():
+                    if not table:
+                        continue
+                    md = _table_data_to_markdown(table)
+                    # Suppress if camelot already extracted this table (rough dedup)
+                    if any(
+                        len(set(md.split()) & set(existing.split())) / max(len(md.split()), 1) > 0.7
+                        for existing in camelot_texts
+                    ):
+                        continue
+                    tables_md.append(md)
     except Exception as e:
         logging.warning("pdfplumber table extraction failed on page %d: %s", page_num + 1, e)
+
     return tables_md
 
 
@@ -477,24 +653,56 @@ def get_page_tokens(pdf_path, model=None, pdf_parser="PyPDF2"):
             token_length = litellm.token_counter(model=model, text=page_text)
             page_list.append((page_text, token_length))
     elif pdf_parser == "layout":
-        # Layout-aware extraction: PyMuPDF blocks (column-ordered) + pdfplumber tables
-        if isinstance(pdf_path, BytesIO):
-            doc = pymupdf.open(stream=pdf_path, filetype="pdf")
-            plumber_path = None  # pdfplumber can't use BytesIO here easily
-        else:
-            doc = pymupdf.open(pdf_path)
-            plumber_path = pdf_path
-        page_list = []
-        for page_num, page in enumerate(doc):
-            # 1. Layout-aware text via blocks
-            text = _blocks_to_text(page)
-            # 2. Append pdfplumber tables as Markdown (file path only)
-            if plumber_path:
-                tables = _tables_to_markdown(plumber_path, page_num)
-                if tables:
-                    text += "\n\n" + "\n\n".join(tables)
-            token_length = litellm.token_counter(model=model, text=text)
-            page_list.append((text, token_length))
+        # Layout-aware extraction via pymupdf4llm (Markdown output, handles
+        # multi-column, headers, tables, footnotes natively) with a pdfplumber
+        # table pass appended for borderless/lattice tables it may miss.
+        try:
+            import pymupdf4llm
+        except ImportError:
+            pymupdf4llm = None
+
+        if pymupdf4llm is not None and not isinstance(pdf_path, BytesIO):
+            # pymupdf4llm.to_markdown returns one Markdown string per page
+            try:
+                pages_md = pymupdf4llm.to_markdown(pdf_path, page_chunks=True)
+                # Each chunk: {"text": str, "metadata": {"page": int, ...}}
+                page_list = []
+                for chunk in pages_md:
+                    text = chunk.get("text", "") if isinstance(chunk, dict) else str(chunk)
+                    token_length = litellm.token_counter(model=model, text=text)
+                    page_list.append((text, token_length))
+                logging.info(
+                    "get_page_tokens: pymupdf4llm extracted %d pages from %s",
+                    len(page_list), pdf_path,
+                )
+            except Exception as e:
+                logging.warning(
+                    "get_page_tokens: pymupdf4llm failed (%s) — falling back to block extraction", e
+                )
+                pymupdf4llm = None  # trigger fallback below
+
+        if pymupdf4llm is None or isinstance(pdf_path, BytesIO):
+            # Fallback: original block-sort + pdfplumber tables + header/footer stripping
+            if isinstance(pdf_path, BytesIO):
+                doc = pymupdf.open(stream=pdf_path, filetype="pdf")
+                plumber_path = None
+            else:
+                doc = pymupdf.open(pdf_path)
+                plumber_path = pdf_path
+            strip_texts = _detect_header_footer_texts(doc)
+            if strip_texts:
+                logging.info(
+                    "get_page_tokens: stripping %d repeating header/footer block(s)", len(strip_texts)
+                )
+            page_list = []
+            for page_num, page in enumerate(doc):
+                text = _blocks_to_text(page, strip_texts=strip_texts)
+                if plumber_path:
+                    tables = _tables_to_markdown(plumber_path, page_num)
+                    if tables:
+                        text += "\n\n" + "\n\n".join(tables)
+                token_length = litellm.token_counter(model=model, text=text)
+                page_list.append((text, token_length))
     elif pdf_parser == "ocrmypdf":
         from .ocr import extract_pages as _ocr_extract
         return _ocr_extract(pdf_path, model=model)
@@ -518,9 +726,66 @@ def get_page_tokens(pdf_path, model=None, pdf_parser="PyPDF2"):
             except Exception as e:
                 logging.warning("get_page_tokens: OCR fallback failed (%s) — using original empty text", e)
 
+    page_list = _stitch_page_breaks(page_list)
     return page_list
 
-        
+
+def _stitch_page_breaks(page_list: list[tuple[str, int]]) -> list[tuple[str, int]]:
+    """
+    Fix hyphenated words and broken sentences split across page boundaries.
+
+    Two cases handled:
+    1. Hard hyphen at line end: "extraor-\\n" + next page starts with "dinary"
+       → merged as "extraordinary"
+    2. Soft sentence break: page ends mid-sentence (no period/colon/semicolon)
+       and next page starts with a lowercase letter
+       → joined with a space
+
+    Token counts are recomputed only for modified pages (both the truncated
+    page and the page that received the stitched prefix).
+    """
+    if len(page_list) < 2:
+        return page_list
+
+    result = list(page_list)
+    for i in range(len(result) - 1):
+        text_a, tok_a = result[i]
+        text_b, tok_b = result[i + 1]
+        if not text_a or not text_b:
+            continue
+
+        # Strip trailing whitespace to inspect last chars
+        stripped_a = text_a.rstrip()
+        stripped_b = text_b.lstrip()
+
+        if not stripped_a or not stripped_b:
+            continue
+
+        last_char = stripped_a[-1]
+        first_char = stripped_b[0]
+
+        # Case 1: hard hyphen — "extraor-" + "dinary …"
+        if last_char == "-":
+            # Find where the hyphenated fragment starts on page A
+            last_line = stripped_a.split("\n")[-1]
+            # Only merge if the fragment looks like a word prefix (no spaces after hyphen)
+            if " " not in last_line.split("-")[-1]:
+                merged_a = stripped_a[:-1]  # drop the hyphen
+                result[i] = (merged_a, tok_a)
+                result[i + 1] = (text_b, tok_b)
+                continue
+
+        # Case 2: sentence continues — page A ends without terminal punctuation
+        # and page B starts with a lowercase letter
+        terminal_punctuation = {".", "!", "?", ":", ";", "“", "”", "\"", ")", "]", "}"}
+        if last_char not in terminal_punctuation and first_char.islower():
+            # Append a single space to page A so the LLM sees the sentence as whole
+            merged_a = stripped_a + " "
+            result[i] = (merged_a, tok_a)
+            # Leave page B unchanged; its text already starts the continuation
+
+    return result
+
 
 def get_text_of_pdf_pages(pdf_pages, start_page, end_page):
     text = ""

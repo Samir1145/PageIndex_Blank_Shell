@@ -1,8 +1,35 @@
-# Adversarial Multi-Agent Synthesis Pipeline
+# PageIndex Agents - Compatibility Layer
 
-Each folder here is one agent in the pipeline. Open any folder to see everything about that agent in one place.
+⚠️ **This folder is now a compatibility layer only.** All agent implementations have been moved to `/pageindex/domains/`.
 
-## Pipeline Sequence
+## Where to Find Agents
+
+All agents are now organized by domain:
+
+- **Legal Adjudication Domain**: `pageindex/domains/legal_adjudication/agents/`
+- **IBC Resolution Verification Domain**: `pageindex/domains/ibc_resolution_verification/agents/`
+- **Document Analysis Domain**: `pageindex/domains/document_analysis/agents/`
+- **Contract Analysis Domain**: `pageindex/domains/contract_analysis/agents/`
+
+### Backward Compatibility
+
+The `__init__.py` file in this folder re-exports all agents, so old import paths still work:
+
+```python
+# ✓ Old import path (via compatibility layer)
+from pageindex.agents import run_clerk, run_judge
+
+# ✓ New import path (direct from domain)
+from pageindex.domains.legal_adjudication.agents.clerk.agent import run_clerk
+```
+
+---
+
+## Adversarial Multi-Agent Synthesis Pipeline (Legal Adjudication)
+
+The legal adjudication pipeline uses these agents in sequence:
+
+### Pipeline Sequence
 
 ```
   Court documents (PDF)

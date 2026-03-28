@@ -141,122 +141,119 @@ CREATE TABLE IF NOT EXISTS annotations (
 
 CREATE INDEX IF NOT EXISTS idx_annotations_doc ON annotations(doc_id);
 
--- ---------------------------------------------------------------------------
--- Adversarial Multi-Agent Pipeline tables
--- ---------------------------------------------------------------------------
+-- ============================================================
+-- Generic Workspaces (Shell Layer)
+-- ============================================================
 
-CREATE TABLE IF NOT EXISTS cases (
+CREATE TABLE IF NOT EXISTS workspaces (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT    NOT NULL,
+    description TEXT,
+    status      TEXT    NOT NULL DEFAULT 'active',
+    meta_json   TEXT    NOT NULL DEFAULT '{}',
+    created_at  TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    updated_at  TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+CREATE TABLE IF NOT EXISTS workspace_documents (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
-    title        TEXT NOT NULL,
-    status       TEXT NOT NULL DEFAULT 'pending',
-    -- status values: pending
-    --                clerk_running | clerk_done
-    --                verifier_running | verifier_done
-    --                registrar_running | registrar_done
-    --                procedural_running | procedural_done
-    --                devils_advocate_running
-    --                review_pending | review_approved | review_rejected
-    --                judge_running | judge_done
-    --                drafter_running | complete
-    --                error
-    error_message TEXT,
-    model        TEXT NOT NULL DEFAULT 'gpt-4o-2024-11-20',
-    created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-    updated_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    doc_id       INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    role         TEXT    NOT NULL DEFAULT 'document',
+    created_at   TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    UNIQUE(workspace_id, doc_id)
 );
 
-CREATE TABLE IF NOT EXISTS case_documents (
-    id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    case_id         INTEGER NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
-    doc_id          INTEGER REFERENCES documents(id) ON DELETE SET NULL,
-    party_role      TEXT NOT NULL,   -- 'Petitioner' or 'Respondent'
-    document_type   TEXT NOT NULL DEFAULT 'Petition',
-    -- Clerk output stored as JSON blob (StandardizedPartySubmission)
-    clerk_output    TEXT,
-    clerk_status    TEXT NOT NULL DEFAULT 'pending',    -- pending | running | done | error
-    -- Verifier output stored as JSON blob (VerifiedPartySubmission audit)
-    verifier_output TEXT,
-    verifier_status TEXT NOT NULL DEFAULT 'pending',   -- pending | running | done | error
-    created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+CREATE INDEX IF NOT EXISTS idx_workspace_docs_ws  ON workspace_documents(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_workspace_docs_doc ON workspace_documents(doc_id);
+
+-- ============================================================
+-- Resolution Plan Verification Platform (Phase 1)
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS rp_matters (
+    id                     INTEGER PRIMARY KEY AUTOINCREMENT,
+    corporate_debtor_name  TEXT    NOT NULL,
+    cirp_ref               TEXT,
+    ip_name                TEXT,
+    liquidation_value      REAL,
+    status                 TEXT    NOT NULL DEFAULT 'pending',
+    model                  TEXT    NOT NULL DEFAULT 'ollama/qwen3-coder-next:cloud',
+    notes                  TEXT,
+    is_archived            INTEGER NOT NULL DEFAULT 0,
+    created_at             TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    updated_at             TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
-CREATE INDEX IF NOT EXISTS idx_case_documents_case ON case_documents(case_id);
-
-CREATE TABLE IF NOT EXISTS case_results (
-    id                    INTEGER PRIMARY KEY AUTOINCREMENT,
-    case_id               INTEGER NOT NULL UNIQUE REFERENCES cases(id) ON DELETE CASCADE,
-    adversarial_matrix    TEXT,   -- JSON: AdversarialMatrix  (Registrar output)
-    sifted_matrix         TEXT,   -- JSON: {adversarial_matrix, procedural_analysis}
-    stress_tested_matrix  TEXT,   -- JSON: {sifted_matrix, stress_tested_matrix}
-    draft_court_order     TEXT,   -- JSON: DraftCourtOrder    (Judge output)
-    formal_court_order    TEXT,   -- JSON: FormalCourtOrder   (Drafting Agent output)
-    human_review_status   TEXT NOT NULL DEFAULT 'pending',  -- pending | approved | rejected
-    created_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-    updated_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
-);
-
--- ---------------------------------------------------------------------------
--- IBC Resolution Plan Verification tables
--- ---------------------------------------------------------------------------
-
-CREATE TABLE IF NOT EXISTS insolvency_matters (
-    id                      INTEGER PRIMARY KEY AUTOINCREMENT,
-    corporate_debtor_name   TEXT NOT NULL,
-    resolution_applicant_name TEXT,
-    rp_name                   TEXT,
-    insolvency_type           TEXT NOT NULL DEFAULT 'cirp',
-    status                    TEXT NOT NULL DEFAULT 'pending',
-    error_message             TEXT,
-    model                     TEXT NOT NULL DEFAULT 'anthropic/claude-sonnet-4-6',
-    liquidation_value         REAL,
-    plan_value                REAL,
-    archived                  INTEGER NOT NULL DEFAULT 0,
-    archived_at               TEXT,
-    created_at                TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-    updated_at                TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
-);
-
-CREATE TABLE IF NOT EXISTS matter_documents (
+CREATE TABLE IF NOT EXISTS rp_plans (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
-    matter_id           INTEGER NOT NULL REFERENCES insolvency_matters(id) ON DELETE CASCADE,
-    doc_id              INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
-    document_type       TEXT NOT NULL,
-    extraction_output   TEXT,
-    extraction_status   TEXT DEFAULT 'pending',
-    created_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    matter_id           INTEGER NOT NULL REFERENCES rp_matters(id) ON DELETE CASCADE,
+    applicant_name      TEXT    NOT NULL,
+    doc_id              INTEGER REFERENCES documents(id) ON DELETE SET NULL,
+    status              TEXT    NOT NULL DEFAULT 'pending',
+    bid_amount          REAL,
+    verification_score  REAL,
+    notes               TEXT,
+    created_at          TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    updated_at          TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
-CREATE TABLE IF NOT EXISTS insolvency_results (
-    id                          INTEGER PRIMARY KEY AUTOINCREMENT,
-    matter_id                   INTEGER NOT NULL UNIQUE REFERENCES insolvency_matters(id) ON DELETE CASCADE,
-    section_29a_report          TEXT,
-    section_29a_eligible        INTEGER,
-    section_29a_score           INTEGER,
-    reg38_compliance_report     TEXT,
-    reg38_compliance_score      INTEGER,
-    financial_assessment        TEXT,
-    financial_viability_score   INTEGER,
-    liquidation_waterfall       TEXT,
-    verification_report         TEXT,
-    overall_compliance_score    INTEGER,
-    recommendation              TEXT,
-    recommendation_reasoning    TEXT,
-    created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-    updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+CREATE INDEX IF NOT EXISTS idx_rp_plans_matter ON rp_plans(matter_id);
+
+CREATE TABLE IF NOT EXISTS rp_matter_documents (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    matter_id  INTEGER NOT NULL REFERENCES rp_matters(id) ON DELETE CASCADE,
+    doc_id     INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    doc_type   TEXT    NOT NULL DEFAULT 'information_memorandum',
+    created_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    UNIQUE(matter_id, doc_id)
 );
 
-CREATE TABLE IF NOT EXISTS creditor_claims (
-    id                      INTEGER PRIMARY KEY AUTOINCREMENT,
-    matter_id               INTEGER NOT NULL REFERENCES insolvency_matters(id) ON DELETE CASCADE,
-    creditor_name           TEXT NOT NULL,
-    creditor_class          TEXT NOT NULL,
-    claim_amount            REAL,
-    admitted_claim          REAL,
-    is_secured              INTEGER DEFAULT 0,
-    security_value          REAL,
-    priority_within_class   INTEGER DEFAULT 0,
-    created_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+CREATE INDEX IF NOT EXISTS idx_rp_matter_docs_matter ON rp_matter_documents(matter_id);
+
+CREATE TABLE IF NOT EXISTS rp_creditor_claims (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    matter_id       INTEGER NOT NULL REFERENCES rp_matters(id) ON DELETE CASCADE,
+    creditor_name   TEXT    NOT NULL,
+    creditor_class  TEXT    NOT NULL DEFAULT 'financial',
+    claim_amount    REAL    NOT NULL DEFAULT 0,
+    admitted_amount REAL,
+    is_secured      INTEGER NOT NULL DEFAULT 0,
+    security_value  REAL,
+    notes           TEXT,
+    created_at      TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
+
+CREATE INDEX IF NOT EXISTS idx_rp_creditor_claims_matter ON rp_creditor_claims(matter_id);
+
+CREATE TABLE IF NOT EXISTS rp_verification_results (
+    id                    INTEGER PRIMARY KEY AUTOINCREMENT,
+    plan_id               INTEGER NOT NULL UNIQUE REFERENCES rp_plans(id) ON DELETE CASCADE,
+    section_29a_report    TEXT,
+    reg38_report          TEXT,
+    section_30_2_report   TEXT,
+    financial_assessment  TEXT,
+    waterfall_json        TEXT,
+    eligibility_score     REAL,
+    compliance_score      REAL,
+    financial_score       REAL,
+    overall_score         REAL,
+    recommendation        TEXT,
+    is_eligible           INTEGER,
+    updated_at            TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+CREATE TABLE IF NOT EXISTS rp_comparison_results (
+    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+    matter_id            INTEGER NOT NULL UNIQUE REFERENCES rp_matters(id) ON DELETE CASCADE,
+    scoring_matrix_json  TEXT,
+    best_plan_id         INTEGER REFERENCES rp_plans(id) ON DELETE SET NULL,
+    comparison_report    TEXT,
+    recommendation       TEXT,
+    reasoning            TEXT,
+    updated_at           TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
 """
 
 
@@ -266,23 +263,6 @@ CREATE TABLE IF NOT EXISTS creditor_claims (
 # ---------------------------------------------------------------------------
 
 _MIGRATIONS = [
-    # Verifier columns on case_documents
-    "ALTER TABLE case_documents ADD COLUMN verifier_output TEXT",
-    "ALTER TABLE case_documents ADD COLUMN verifier_status TEXT NOT NULL DEFAULT 'pending'",
-    # Soft-delete support on cases
-    "ALTER TABLE cases ADD COLUMN archived INTEGER NOT NULL DEFAULT 0",
-    "ALTER TABLE cases ADD COLUMN archived_at TEXT",
-    # New result columns on case_results
-    "ALTER TABLE case_results ADD COLUMN sifted_matrix TEXT",
-    "ALTER TABLE case_results ADD COLUMN stress_tested_matrix TEXT",
-    "ALTER TABLE case_results ADD COLUMN formal_court_order TEXT",
-    # Rejection feedback — stores the human reviewer's reason for rejecting the matrix
-    "ALTER TABLE case_results ADD COLUMN rejection_reason TEXT",
-    # Citation Auditor (stage 2.5) — external case law verification report
-    "ALTER TABLE case_results ADD COLUMN citation_audit TEXT",
-    # Party display names — customisable per-case labels replacing "Petitioner"/"Respondent"
-    "ALTER TABLE cases ADD COLUMN petitioner_name TEXT NOT NULL DEFAULT 'Petitioner'",
-    "ALTER TABLE cases ADD COLUMN respondent_name TEXT NOT NULL DEFAULT 'Respondent'",
     # Note Builder Agent — source/type/severity columns on annotations
     "ALTER TABLE annotations ADD COLUMN source TEXT NOT NULL DEFAULT 'human'",
     "ALTER TABLE annotations ADD COLUMN note_type TEXT",
@@ -317,6 +297,103 @@ _MIGRATIONS = [
     analysed_at      TEXT
 )""",
     "CREATE INDEX IF NOT EXISTS idx_document_analysis_doc ON document_analysis(doc_id)",
+    # Extraction quality score per page (0.0–1.0)
+    "ALTER TABLE document_pages ADD COLUMN extraction_quality REAL NOT NULL DEFAULT 1.0",
+    # Phase 1 — RP Platform tables (idempotent CREATE IF NOT EXISTS)
+    """CREATE TABLE IF NOT EXISTS rp_matters (
+    id                     INTEGER PRIMARY KEY AUTOINCREMENT,
+    corporate_debtor_name  TEXT    NOT NULL,
+    cirp_ref               TEXT,
+    ip_name                TEXT,
+    liquidation_value      REAL,
+    status                 TEXT    NOT NULL DEFAULT 'pending',
+    model                  TEXT    NOT NULL DEFAULT 'ollama/qwen3-coder-next:cloud',
+    notes                  TEXT,
+    is_archived            INTEGER NOT NULL DEFAULT 0,
+    created_at             TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    updated_at             TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+)""",
+    """CREATE TABLE IF NOT EXISTS rp_plans (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    matter_id           INTEGER NOT NULL REFERENCES rp_matters(id) ON DELETE CASCADE,
+    applicant_name      TEXT    NOT NULL,
+    doc_id              INTEGER REFERENCES documents(id) ON DELETE SET NULL,
+    status              TEXT    NOT NULL DEFAULT 'pending',
+    bid_amount          REAL,
+    verification_score  REAL,
+    notes               TEXT,
+    created_at          TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    updated_at          TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+)""",
+    "CREATE INDEX IF NOT EXISTS idx_rp_plans_matter ON rp_plans(matter_id)",
+    """CREATE TABLE IF NOT EXISTS rp_matter_documents (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    matter_id  INTEGER NOT NULL REFERENCES rp_matters(id) ON DELETE CASCADE,
+    doc_id     INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    doc_type   TEXT    NOT NULL DEFAULT 'information_memorandum',
+    created_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    UNIQUE(matter_id, doc_id)
+)""",
+    "CREATE INDEX IF NOT EXISTS idx_rp_matter_docs_matter ON rp_matter_documents(matter_id)",
+    """CREATE TABLE IF NOT EXISTS rp_creditor_claims (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    matter_id       INTEGER NOT NULL REFERENCES rp_matters(id) ON DELETE CASCADE,
+    creditor_name   TEXT    NOT NULL,
+    creditor_class  TEXT    NOT NULL DEFAULT 'financial',
+    claim_amount    REAL    NOT NULL DEFAULT 0,
+    admitted_amount REAL,
+    is_secured      INTEGER NOT NULL DEFAULT 0,
+    security_value  REAL,
+    notes           TEXT,
+    created_at      TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+)""",
+    "CREATE INDEX IF NOT EXISTS idx_rp_creditor_claims_matter ON rp_creditor_claims(matter_id)",
+    # Generic workspace tables
+    """CREATE TABLE IF NOT EXISTS workspaces (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT    NOT NULL,
+    description TEXT,
+    status      TEXT    NOT NULL DEFAULT 'active',
+    meta_json   TEXT    NOT NULL DEFAULT '{}',
+    created_at  TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    updated_at  TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+)""",
+    """CREATE TABLE IF NOT EXISTS workspace_documents (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    doc_id       INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    role         TEXT    NOT NULL DEFAULT 'document',
+    created_at   TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    UNIQUE(workspace_id, doc_id)
+)""",
+    "CREATE INDEX IF NOT EXISTS idx_workspace_docs_ws  ON workspace_documents(workspace_id)",
+    "CREATE INDEX IF NOT EXISTS idx_workspace_docs_doc ON workspace_documents(doc_id)",
+    """CREATE TABLE IF NOT EXISTS rp_verification_results (
+    id                    INTEGER PRIMARY KEY AUTOINCREMENT,
+    plan_id               INTEGER NOT NULL UNIQUE REFERENCES rp_plans(id) ON DELETE CASCADE,
+    section_29a_report    TEXT,
+    reg38_report          TEXT,
+    section_30_2_report   TEXT,
+    financial_assessment  TEXT,
+    waterfall_json        TEXT,
+    eligibility_score     REAL,
+    compliance_score      REAL,
+    financial_score       REAL,
+    overall_score         REAL,
+    recommendation        TEXT,
+    is_eligible           INTEGER,
+    updated_at            TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+)""",
+    """CREATE TABLE IF NOT EXISTS rp_comparison_results (
+    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+    matter_id            INTEGER NOT NULL UNIQUE REFERENCES rp_matters(id) ON DELETE CASCADE,
+    scoring_matrix_json  TEXT,
+    best_plan_id         INTEGER REFERENCES rp_plans(id) ON DELETE SET NULL,
+    comparison_report    TEXT,
+    recommendation       TEXT,
+    reasoning            TEXT,
+    updated_at           TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+)""",
 ]
 
 
@@ -757,16 +834,40 @@ def search_nodes(query, doc_id=None, limit=20):
 # ---------------------------------------------------------------------------
 
 def save_page_texts(doc_id: int, page_texts: list):
-    """Persist extracted page texts (list of strings, 0-indexed → stored as 1-indexed page_num)."""
+    """
+    Persist extracted page texts with extraction quality scores.
+
+    Accepts either:
+      - list of str  (legacy — quality defaults to 1.0)
+      - list of (str, float)  (text, quality_score)
+    Stored as 1-indexed page_num.
+    """
+    from pageindex.utils import compute_extraction_quality
     log.info("Saving page texts | doc_id=%s | pages=%d", doc_id, len(page_texts))
-    rows = [(doc_id, i + 1, text or '') for i, text in enumerate(page_texts)]
+    rows = []
+    for i, item in enumerate(page_texts):
+        if isinstance(item, tuple):
+            text, quality = item[0] or '', item[1]
+        else:
+            text = item or ''
+            quality = compute_extraction_quality(text)
+        rows.append((doc_id, i + 1, text, quality))
     with get_db() as conn:
         conn.execute("DELETE FROM document_pages WHERE doc_id = ?", (doc_id,))
         conn.executemany(
-            "INSERT INTO document_pages (doc_id, page_num, text) VALUES (?, ?, ?)",
+            "INSERT INTO document_pages (doc_id, page_num, text, extraction_quality) VALUES (?, ?, ?, ?)",
             rows,
         )
-    log.info("Page texts saved | doc_id=%s | pages=%d", doc_id, len(rows))
+    low_quality = [r for r in rows if r[3] < 0.4]
+    log.info(
+        "Page texts saved | doc_id=%s | pages=%d | low_quality_pages=%d",
+        doc_id, len(rows), len(low_quality),
+    )
+    if low_quality:
+        log.warning(
+            "Low extraction quality on pages: %s",
+            [r[1] for r in low_quality],
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -994,329 +1095,6 @@ def re_anchor_annotations(doc_id: int):
     )
 
 
-# ---------------------------------------------------------------------------
-# Cases (Adversarial Pipeline)
-# ---------------------------------------------------------------------------
-
-def create_case(title: str, model: str = "gpt-4o-2024-11-20") -> dict:
-    log.info("Creating case | title=%r | model=%s", title, model)
-    with get_db() as conn:
-        cur = conn.execute(
-            "INSERT INTO cases (title, model) VALUES (?, ?)",
-            (title, model)
-        )
-        row = conn.execute("SELECT * FROM cases WHERE id = ?", (cur.lastrowid,)).fetchone()
-        result = dict(row)
-    log.info("Case created | id=%s | title=%r", result['id'], title)
-    return result
-
-
-def get_case(case_id: int) -> dict | None:
-    with get_db() as conn:
-        row = conn.execute("SELECT * FROM cases WHERE id = ?", (case_id,)).fetchone()
-        return dict(row) if row else None
-
-
-def update_case_party_names(case_id: int, role: str, name: str):
-    col = 'petitioner_name' if role == 'Petitioner' else 'respondent_name'
-    with get_db() as conn:
-        conn.execute(f"UPDATE cases SET {col} = ? WHERE id = ?", (name, case_id))
-
-
-def list_cases() -> list:
-    with get_db() as conn:
-        rows = conn.execute("SELECT * FROM cases ORDER BY created_at DESC").fetchall()
-        return [dict(r) for r in rows]
-
-
-def list_cases_with_summary() -> list:
-    """
-    Like list_cases() but includes petitioner/respondent document filenames
-    for display on the dashboard cards.
-    """
-    with get_db() as conn:
-        cases = [dict(r) for r in conn.execute(
-            "SELECT * FROM cases WHERE archived = 0 ORDER BY created_at DESC"
-        ).fetchall()]
-
-        if not cases:
-            return cases
-
-        case_ids = [c["id"] for c in cases]
-        doc_rows = conn.execute(
-            f"""SELECT cd.case_id, cd.party_role, d.original_filename
-                FROM case_documents cd
-                LEFT JOIN documents d ON cd.doc_id = d.id
-                WHERE cd.case_id IN ({','.join('?' * len(case_ids))})""",
-            case_ids,
-        ).fetchall()
-
-    doc_map: dict[int, dict] = {}
-    for row in doc_rows:
-        doc_map.setdefault(row["case_id"], {})[row["party_role"]] = row["original_filename"] or ""
-
-    for case in cases:
-        parties = doc_map.get(case["id"], {})
-        case["petitioner_doc"] = parties.get("Petitioner", None)
-        case["respondent_doc"] = parties.get("Respondent", None)
-
-    return cases
-
-
-def update_case_status(case_id: int, status: str, error_message: str | None = None):
-    log.info("Updating case status | case_id=%s | status=%s", case_id, status)
-    with get_db() as conn:
-        conn.execute(
-            """UPDATE cases SET status = ?, error_message = ?,
-               updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-               WHERE id = ?""",
-            (status, error_message, case_id)
-        )
-
-
-def add_case_document(case_id: int, doc_id: int | None, party_role: str, document_type: str = "Petition") -> dict:
-    log.info("Adding case document | case_id=%s | party_role=%s | doc_id=%s", case_id, party_role, doc_id)
-    with get_db() as conn:
-        cur = conn.execute(
-            "INSERT INTO case_documents (case_id, doc_id, party_role, document_type) VALUES (?, ?, ?, ?)",
-            (case_id, doc_id, party_role, document_type)
-        )
-        row = conn.execute("SELECT * FROM case_documents WHERE id = ?", (cur.lastrowid,)).fetchone()
-        return dict(row)
-
-
-def get_case_documents(case_id: int) -> list:
-    with get_db() as conn:
-        rows = conn.execute(
-            """SELECT cd.*,
-                      d.original_filename, d.page_count, d.uploaded_at, d.status AS doc_status
-               FROM case_documents cd
-               LEFT JOIN documents d ON cd.doc_id = d.id
-               WHERE cd.case_id = ?
-               ORDER BY cd.id""",
-            (case_id,)
-        ).fetchall()
-        return [dict(r) for r in rows]
-
-
-def detach_case_document(case_id: int, case_doc_id: int):
-    with get_db() as conn:
-        conn.execute(
-            "DELETE FROM case_documents WHERE id = ? AND case_id = ?",
-            (case_doc_id, case_id)
-        )
-
-
-def save_clerk_output(case_doc_id: int, clerk_output_json: str):
-    log.info("Saving clerk output | case_doc_id=%s", case_doc_id)
-    with get_db() as conn:
-        conn.execute(
-            "UPDATE case_documents SET clerk_output = ?, clerk_status = 'done' WHERE id = ?",
-            (clerk_output_json, case_doc_id)
-        )
-
-
-def set_clerk_status(case_doc_id: int, status: str):
-    with get_db() as conn:
-        conn.execute(
-            "UPDATE case_documents SET clerk_status = ? WHERE id = ?",
-            (status, case_doc_id)
-        )
-
-
-def save_verifier_output(case_doc_id: int, verifier_output_json: str):
-    log.info("Saving verifier output | case_doc_id=%s", case_doc_id)
-    with get_db() as conn:
-        conn.execute(
-            "UPDATE case_documents SET verifier_output = ?, verifier_status = 'done' WHERE id = ?",
-            (verifier_output_json, case_doc_id)
-        )
-
-
-def set_verifier_status(case_doc_id: int, status: str):
-    with get_db() as conn:
-        conn.execute(
-            "UPDATE case_documents SET verifier_status = ? WHERE id = ?",
-            (status, case_doc_id)
-        )
-
-
-def save_adversarial_matrix(case_id: int, matrix_json: str):
-    log.info("Saving adversarial matrix | case_id=%s", case_id)
-    with get_db() as conn:
-        existing = conn.execute(
-            "SELECT id FROM case_results WHERE case_id = ?", (case_id,)
-        ).fetchone()
-        if existing:
-            conn.execute(
-                """UPDATE case_results SET adversarial_matrix = ?, human_review_status = 'pending',
-                   updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE case_id = ?""",
-                (matrix_json, case_id)
-            )
-        else:
-            conn.execute(
-                "INSERT INTO case_results (case_id, adversarial_matrix) VALUES (?, ?)",
-                (case_id, matrix_json)
-            )
-
-
-def save_citation_audit(case_id: int, audit_json: str):
-    log.info("Saving citation audit | case_id=%s", case_id)
-    with get_db() as conn:
-        existing = conn.execute(
-            "SELECT id FROM case_results WHERE case_id = ?", (case_id,)
-        ).fetchone()
-        if existing:
-            conn.execute(
-                """UPDATE case_results SET citation_audit = ?,
-                   updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE case_id = ?""",
-                (audit_json, case_id),
-            )
-        else:
-            conn.execute(
-                "INSERT INTO case_results (case_id, citation_audit) VALUES (?, ?)",
-                (case_id, audit_json),
-            )
-
-
-def get_case_result(case_id: int) -> dict | None:
-    with get_db() as conn:
-        row = conn.execute("SELECT * FROM case_results WHERE case_id = ?", (case_id,)).fetchone()
-        return dict(row) if row else None
-
-
-def approve_matrix(case_id: int):
-    log.info("Human approved adversarial matrix | case_id=%s", case_id)
-    with get_db() as conn:
-        conn.execute(
-            """UPDATE case_results SET human_review_status = 'approved',
-               updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE case_id = ?""",
-            (case_id,)
-        )
-    update_case_status(case_id, "review_approved")
-
-
-def reject_matrix(case_id: int, reason: str = ""):
-    log.info("Human rejected adversarial matrix | case_id=%s | reason=%r", case_id, reason[:80] if reason else "")
-    with get_db() as conn:
-        conn.execute(
-            """UPDATE case_results
-               SET human_review_status = 'rejected',
-                   rejection_reason    = ?,
-                   updated_at          = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-               WHERE case_id = ?""",
-            (reason or None, case_id)
-        )
-    update_case_status(case_id, "review_rejected")
-
-
-def save_sifted_matrix(case_id: int, sifted_json: str):
-    """Save the assembled {adversarial_matrix, procedural_analysis} envelope."""
-    log.info("Saving sifted matrix | case_id=%s", case_id)
-    with get_db() as conn:
-        existing = conn.execute(
-            "SELECT id FROM case_results WHERE case_id = ?", (case_id,)
-        ).fetchone()
-        if existing:
-            conn.execute(
-                """UPDATE case_results SET sifted_matrix = ?,
-                   updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE case_id = ?""",
-                (sifted_json, case_id)
-            )
-        else:
-            conn.execute(
-                "INSERT INTO case_results (case_id, sifted_matrix) VALUES (?, ?)",
-                (case_id, sifted_json)
-            )
-
-
-def save_stress_tested_matrix(case_id: int, stress_json: str):
-    """Save the assembled {sifted_matrix, stress_tested_matrix} envelope."""
-    log.info("Saving stress-tested matrix | case_id=%s", case_id)
-    with get_db() as conn:
-        conn.execute(
-            """UPDATE case_results SET stress_tested_matrix = ?,
-               updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE case_id = ?""",
-            (stress_json, case_id)
-        )
-
-
-def save_draft_court_order(case_id: int, order_json: str):
-    log.info("Saving draft court order | case_id=%s", case_id)
-    with get_db() as conn:
-        conn.execute(
-            """UPDATE case_results SET draft_court_order = ?,
-               updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE case_id = ?""",
-            (order_json, case_id)
-        )
-
-
-def save_formal_court_order(case_id: int, formal_json: str):
-    log.info("Saving formal court order | case_id=%s", case_id)
-    with get_db() as conn:
-        conn.execute(
-            """UPDATE case_results SET formal_court_order = ?,
-               updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE case_id = ?""",
-            (formal_json, case_id)
-        )
-
-
-def delete_case(case_id: int):
-    """Soft-delete: move to archive."""
-    log.info("Archiving case | case_id=%s", case_id)
-    with get_db() as conn:
-        conn.execute(
-            "UPDATE cases SET archived = 1, archived_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?",
-            (case_id,)
-        )
-
-
-def restore_case(case_id: int):
-    log.info("Restoring case | case_id=%s", case_id)
-    with get_db() as conn:
-        conn.execute(
-            "UPDATE cases SET archived = 0, archived_at = NULL WHERE id = ?",
-            (case_id,)
-        )
-
-
-def purge_case(case_id: int):
-    """Permanently delete an archived case."""
-    log.info("Purging case | case_id=%s", case_id)
-    with get_db() as conn:
-        conn.execute("DELETE FROM cases WHERE id = ? AND archived = 1", (case_id,))
-
-
-def list_archived_cases() -> list:
-    with get_db() as conn:
-        cases = [dict(r) for r in conn.execute(
-            "SELECT * FROM cases WHERE archived = 1 ORDER BY archived_at DESC"
-        ).fetchall()]
-
-        if not cases:
-            return cases
-
-        case_ids = [c["id"] for c in cases]
-        doc_rows = conn.execute(
-            f"""SELECT cd.case_id, cd.party_role, d.original_filename
-                FROM case_documents cd
-                LEFT JOIN documents d ON cd.doc_id = d.id
-                WHERE cd.case_id IN ({','.join('?' * len(case_ids))})""",
-            case_ids,
-        ).fetchall()
-
-    doc_map: dict[int, dict] = {}
-    for row in doc_rows:
-        doc_map.setdefault(row["case_id"], {})[row["party_role"]] = row["original_filename"] or ""
-
-    for case in cases:
-        parties = doc_map.get(case["id"], {})
-        case["petitioner_doc"] = parties.get("Petitioner", None)
-        case["respondent_doc"] = parties.get("Respondent", None)
-
-    return cases
-
-
 def get_page_text(doc_id: int, page_num: int):
     """Return {'page_num': N, 'text': '...', 'total_pages': M} or None if not stored."""
     log.debug("Fetching page text | doc_id=%s | page_num=%s", doc_id, page_num)
@@ -1335,266 +1113,455 @@ def get_page_text(doc_id: int, page_num: int):
     return {'page_num': page_num, 'text': row[0], 'total_pages': total}
 
 
+
+
+
 # ============================================================================
-# Insolvency Resolution Plan Verification Functions (IBC 2016)
+# Phase 1 — Resolution Plan Platform CRUD
 # ============================================================================
 
-def create_insolvency_matter(corporate_debtor_name: str, resolution_applicant_name: str = None,
-                               rp_name: str = None, insolvency_type: str = 'cirp',
-                               model: str = 'anthropic/claude-sonnet-4-6') -> int:
-    """Create a new insolvency matter for resolution plan verification."""
-    log.info("Creating insolvency matter | cd=%s", corporate_debtor_name)
+# ---------------------------------------------------------------------------
+# rp_matters
+# ---------------------------------------------------------------------------
+
+def create_rp_matter(corporate_debtor_name: str, cirp_ref: str = None,
+                     ip_name: str = None, liquidation_value: float = None,
+                     model: str = 'ollama/qwen3-coder-next:cloud', notes: str = None) -> dict:
     with get_db() as conn:
-        cursor = conn.execute(
-            """INSERT INTO insolvency_matters (corporate_debtor_name, resolution_applicant_name,
-                rp_name, insolvency_type, status, model)
-               VALUES (?, ?, ?, ?, 'pending', ?)""",
-            (corporate_debtor_name, resolution_applicant_name, rp_name, insolvency_type, model)
+        cur = conn.execute(
+            """INSERT INTO rp_matters
+               (corporate_debtor_name, cirp_ref, ip_name, liquidation_value, model, notes)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (corporate_debtor_name, cirp_ref, ip_name, liquidation_value, model, notes)
         )
-        matter_id = cursor.lastrowid
-        # Create results row
-        conn.execute(
-            "INSERT INTO insolvency_results (matter_id) VALUES (?)",
-            (matter_id,)
-        )
-        return matter_id
+        row = conn.execute("SELECT * FROM rp_matters WHERE id = ?", (cur.lastrowid,)).fetchone()
+        return dict(row)
 
 
-def get_insolvency_matter(matter_id: int) -> dict:
-    """Fetch single insolvency matter with results."""
-    log.debug("Fetching insolvency matter | matter_id=%s", matter_id)
-    with get_db() as conn:
-        row = conn.execute(
-            """SELECT im.*, ir.* FROM insolvency_matters im
-               LEFT JOIN insolvency_results ir ON im.id = ir.matter_id
-               WHERE im.id = ? AND im.archived = 0""",
-            (matter_id,)
-        ).fetchone()
-    return dict(row) if row else None
-
-
-def list_insolvency_matters(include_archived: bool = False) -> list:
-    """List all insolvency matters."""
-    log.debug("Listing insolvency matters | archived=%s", include_archived)
+def get_rp_matters(include_archived: bool = False) -> list:
     with get_db() as conn:
         if include_archived:
-            rows = conn.execute(
-                "SELECT * FROM insolvency_matters ORDER BY created_at DESC"
-            ).fetchall()
+            rows = conn.execute("SELECT * FROM rp_matters ORDER BY created_at DESC").fetchall()
         else:
             rows = conn.execute(
-                "SELECT * FROM insolvency_matters WHERE archived = 0 ORDER BY created_at DESC"
+                "SELECT * FROM rp_matters WHERE is_archived = 0 ORDER BY created_at DESC"
             ).fetchall()
-    return [dict(r) for r in rows]
+        return [dict(r) for r in rows]
 
 
-def update_matter_status(matter_id: int, status: str, error_message: str = None):
-    """Update matter status."""
-    log.info("Updating matter status | matter_id=%s | status=%s", matter_id, status)
+def get_rp_matter(matter_id: int) -> dict | None:
     with get_db() as conn:
-        if error_message:
-            conn.execute(
-                """UPDATE insolvency_matters SET status = ?, error_message = ?,
-                    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?""",
-                (status, error_message, matter_id)
-            )
-        else:
-            conn.execute(
-                """UPDATE insolvency_matters SET status = ?,
-                    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?""",
-                (status, matter_id)
-            )
+        row = conn.execute("SELECT * FROM rp_matters WHERE id = ?", (matter_id,)).fetchone()
+        return dict(row) if row else None
 
 
-def attach_matter_document(matter_id: int, doc_id: int, document_type: str) -> int:
-    """Attach a document to an insolvency matter."""
-    log.info("Attaching document | matter_id=%s | doc_id=%s | type=%s", matter_id, doc_id, document_type)
+def update_rp_matter(matter_id: int, **fields) -> dict | None:
+    allowed = {'corporate_debtor_name', 'cirp_ref', 'ip_name', 'liquidation_value',
+               'status', 'model', 'notes', 'is_archived'}
+    updates = {k: v for k, v in fields.items() if k in allowed}
+    if not updates:
+        return get_rp_matter(matter_id)
+    updates['updated_at'] = "strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+    set_clause = ', '.join(
+        f"{k} = strftime('%Y-%m-%dT%H:%M:%fZ','now')" if v == updates['updated_at'] else f"{k} = ?"
+        for k, v in updates.items()
+    )
+    values = [v for k, v in updates.items() if k != 'updated_at']
     with get_db() as conn:
-        cursor = conn.execute(
-            "INSERT INTO matter_documents (matter_id, doc_id, document_type) VALUES (?, ?, ?)",
-            (matter_id, doc_id, document_type)
+        conn.execute(
+            f"UPDATE rp_matters SET {set_clause}, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?",
+            values + [matter_id]
         )
-        return cursor.lastrowid
+        row = conn.execute("SELECT * FROM rp_matters WHERE id = ?", (matter_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def delete_rp_matter(matter_id: int, permanent: bool = False):
+    with get_db() as conn:
+        if permanent:
+            conn.execute("DELETE FROM rp_matters WHERE id = ?", (matter_id,))
+        else:
+            conn.execute(
+                "UPDATE rp_matters SET is_archived = 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?",
+                (matter_id,)
+            )
+
+
+# ---------------------------------------------------------------------------
+# rp_plans
+# ---------------------------------------------------------------------------
+
+def create_rp_plan(matter_id: int, applicant_name: str,
+                   doc_id: int = None, bid_amount: float = None, notes: str = None) -> dict:
+    with get_db() as conn:
+        cur = conn.execute(
+            """INSERT INTO rp_plans (matter_id, applicant_name, doc_id, bid_amount, notes)
+               VALUES (?, ?, ?, ?, ?)""",
+            (matter_id, applicant_name, doc_id, bid_amount, notes)
+        )
+        row = conn.execute("SELECT * FROM rp_plans WHERE id = ?", (cur.lastrowid,)).fetchone()
+        return dict(row)
+
+
+def get_rp_plans(matter_id: int) -> list:
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT * FROM rp_plans WHERE matter_id = ? ORDER BY created_at",
+            (matter_id,)
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def get_rp_plan(plan_id: int) -> dict | None:
+    with get_db() as conn:
+        row = conn.execute("SELECT * FROM rp_plans WHERE id = ?", (plan_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def update_rp_plan(plan_id: int, **fields) -> dict | None:
+    allowed = {'applicant_name', 'doc_id', 'status', 'bid_amount', 'verification_score', 'notes'}
+    updates = {k: v for k, v in fields.items() if k in allowed}
+    if not updates:
+        return get_rp_plan(plan_id)
+    set_clause = ', '.join(f"{k} = ?" for k in updates)
+    with get_db() as conn:
+        conn.execute(
+            f"UPDATE rp_plans SET {set_clause}, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?",
+            list(updates.values()) + [plan_id]
+        )
+        row = conn.execute("SELECT * FROM rp_plans WHERE id = ?", (plan_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def delete_rp_plan(plan_id: int):
+    with get_db() as conn:
+        conn.execute("DELETE FROM rp_plans WHERE id = ?", (plan_id,))
+
+
+# ---------------------------------------------------------------------------
+# rp_matter_documents
+# ---------------------------------------------------------------------------
+
+def attach_matter_document(matter_id: int, doc_id: int,
+                            doc_type: str = 'information_memorandum') -> dict:
+    with get_db() as conn:
+        conn.execute(
+            """INSERT OR REPLACE INTO rp_matter_documents (matter_id, doc_id, doc_type)
+               VALUES (?, ?, ?)""",
+            (matter_id, doc_id, doc_type)
+        )
+        row = conn.execute(
+            "SELECT * FROM rp_matter_documents WHERE matter_id = ? AND doc_id = ?",
+            (matter_id, doc_id)
+        ).fetchone()
+        return dict(row)
 
 
 def get_matter_documents(matter_id: int) -> list:
-    """Get all documents attached to an insolvency matter."""
     with get_db() as conn:
         rows = conn.execute(
-            """SELECT md.*, d.original_filename, d.file_path FROM matter_documents md
-               LEFT JOIN documents d ON md.doc_id = d.id
-               WHERE md.matter_id = ?""",
+            """SELECT md.*, d.original_filename, d.status as doc_status, d.page_count
+               FROM rp_matter_documents md
+               JOIN documents d ON d.id = md.doc_id
+               WHERE md.matter_id = ?
+               ORDER BY md.created_at""",
             (matter_id,)
         ).fetchall()
-    return [dict(r) for r in rows]
+        return [dict(r) for r in rows]
 
 
-def update_document_extraction(matter_doc_id: int, extraction_output: str, status: str = 'done'):
-    """Update extraction results for a matter document."""
-    log.info("Updating document extraction | matter_doc_id=%s", matter_doc_id)
+def detach_matter_document(matter_id: int, doc_id: int):
     with get_db() as conn:
         conn.execute(
-            """UPDATE matter_documents SET extraction_output = ?, extraction_status = ?
-               WHERE id = ?""",
-            (extraction_output, status, matter_doc_id)
+            "DELETE FROM rp_matter_documents WHERE matter_id = ? AND doc_id = ?",
+            (matter_id, doc_id)
         )
 
 
-# Creditor Claims
+# ---------------------------------------------------------------------------
+# rp_creditor_claims
+# ---------------------------------------------------------------------------
 
-def add_creditor_claim(matter_id: int, creditor_name: str, creditor_class: str,
-                       claim_amount: float, admitted_amount: float = None,
-                       is_secured: bool = False, security_value: float = None) -> int:
-    """Add a creditor claim for waterfall calculation."""
+def add_creditor_claim(matter_id: int, creditor_name: str, creditor_class: str = 'financial',
+                       claim_amount: float = 0, admitted_amount: float = None,
+                       is_secured: bool = False, security_value: float = None,
+                       notes: str = None) -> dict:
     with get_db() as conn:
-        cursor = conn.execute(
-            """INSERT INTO creditor_claims
-               (matter_id, creditor_name, creditor_class, claim_amount, admitted_claim,
-                is_secured, security_value)
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
-            (matter_id, creditor_name, creditor_class, claim_amount, admitted_amount,
-             1 if is_secured else 0, security_value)
+        cur = conn.execute(
+            """INSERT INTO rp_creditor_claims
+               (matter_id, creditor_name, creditor_class, claim_amount,
+                admitted_amount, is_secured, security_value, notes)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            (matter_id, creditor_name, creditor_class, claim_amount,
+             admitted_amount, int(is_secured), security_value, notes)
         )
-        return cursor.lastrowid
+        row = conn.execute(
+            "SELECT * FROM rp_creditor_claims WHERE id = ?", (cur.lastrowid,)
+        ).fetchone()
+        return dict(row)
 
 
 def get_creditor_claims(matter_id: int) -> list:
-    """Get all creditor claims for a matter."""
     with get_db() as conn:
         rows = conn.execute(
-            "SELECT * FROM creditor_claims WHERE matter_id = ? ORDER BY creditor_class, priority_within_class",
+            "SELECT * FROM rp_creditor_claims WHERE matter_id = ? ORDER BY creditor_class, creditor_name",
             (matter_id,)
         ).fetchall()
-    return [dict(r) for r in rows]
-
-
-def clear_creditor_claims(matter_id: int):
-    """Clear all creditor claims for a matter."""
-    with get_db() as conn:
-        conn.execute("DELETE FROM creditor_claims WHERE matter_id = ?", (matter_id,))
+        return [dict(r) for r in rows]
 
 
 def delete_creditor_claim(claim_id: int):
-    """Delete a single creditor claim."""
     with get_db() as conn:
-        conn.execute("DELETE FROM creditor_claims WHERE id = ?", (claim_id,))
+        conn.execute("DELETE FROM rp_creditor_claims WHERE id = ?", (claim_id,))
 
 
-# Results Storage
-
-def save_section_29a_report(matter_id: int, report_json: str, is_eligible: bool, score: int):
-    """Save Section 29A eligibility report."""
-    log.info("Saving Section 29A report | matter_id=%s", matter_id)
+def clear_creditor_claims(matter_id: int):
     with get_db() as conn:
-        conn.execute(
-            """UPDATE insolvency_results SET section_29a_report = ?,
-               section_29a_eligible = ?, section_29a_score = ?,
-               updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE matter_id = ?""",
-            (report_json, 1 if is_eligible else 0, score, matter_id)
-        )
+        conn.execute("DELETE FROM rp_creditor_claims WHERE matter_id = ?", (matter_id,))
 
 
-def save_reg38_compliance_report(matter_id: int, report_json: str, score: int):
-    """Save Regulation 38 compliance report."""
-    log.info("Saving Reg 38 compliance report | matter_id=%s", matter_id)
+# ---------------------------------------------------------------------------
+# rp_verification_results
+# ---------------------------------------------------------------------------
+
+def upsert_verification_result(plan_id: int, **fields) -> dict:
+    allowed = {
+        'section_29a_report', 'reg38_report', 'section_30_2_report',
+        'financial_assessment', 'waterfall_json',
+        'eligibility_score', 'compliance_score', 'financial_score', 'overall_score',
+        'recommendation', 'is_eligible',
+    }
+    data = {k: v for k, v in fields.items() if k in allowed}
     with get_db() as conn:
-        conn.execute(
-            """UPDATE insolvency_results SET reg38_compliance_report = ?,
-               reg38_compliance_score = ?,
-               updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE matter_id = ?""",
-            (report_json, score, matter_id)
-        )
+        existing = conn.execute(
+            "SELECT id FROM rp_verification_results WHERE plan_id = ?", (plan_id,)
+        ).fetchone()
+        if existing:
+            if data:
+                set_clause = ', '.join(f"{k} = ?" for k in data)
+                conn.execute(
+                    f"UPDATE rp_verification_results SET {set_clause}, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE plan_id = ?",
+                    list(data.values()) + [plan_id]
+                )
+        else:
+            cols = ['plan_id'] + list(data.keys())
+            placeholders = ', '.join('?' * len(cols))
+            conn.execute(
+                f"INSERT INTO rp_verification_results ({', '.join(cols)}) VALUES ({placeholders})",
+                [plan_id] + list(data.values())
+            )
+        row = conn.execute(
+            "SELECT * FROM rp_verification_results WHERE plan_id = ?", (plan_id,)
+        ).fetchone()
+        return dict(row) if row else {}
 
 
-def save_financial_assessment(matter_id: int, assessment_json: str, score: int):
-    """Save financial viability assessment."""
-    log.info("Saving financial assessment | matter_id=%s", matter_id)
+def get_verification_result(plan_id: int) -> dict | None:
     with get_db() as conn:
-        conn.execute(
-            """UPDATE insolvency_results SET financial_assessment = ?,
-               financial_viability_score = ?,
-               updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE matter_id = ?""",
-            (assessment_json, score, matter_id)
-        )
+        row = conn.execute(
+            "SELECT * FROM rp_verification_results WHERE plan_id = ?", (plan_id,)
+        ).fetchone()
+        return dict(row) if row else None
 
 
-def save_liquidation_waterfall(matter_id: int, waterfall_json: str):
-    """Save liquidation waterfall calculation."""
-    log.info("Saving liquidation waterfall | matter_id=%s", matter_id)
+# ---------------------------------------------------------------------------
+# rp_comparison_results
+# ---------------------------------------------------------------------------
+
+def upsert_comparison_result(matter_id: int, **fields) -> dict:
+    allowed = {'scoring_matrix_json', 'best_plan_id', 'comparison_report', 'recommendation', 'reasoning'}
+    data = {k: v for k, v in fields.items() if k in allowed}
     with get_db() as conn:
-        conn.execute(
-            """UPDATE insolvency_results SET liquidation_waterfall = ?,
-               updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE matter_id = ?""",
-            (waterfall_json, matter_id)
-        )
+        existing = conn.execute(
+            "SELECT id FROM rp_comparison_results WHERE matter_id = ?", (matter_id,)
+        ).fetchone()
+        if existing:
+            if data:
+                set_clause = ', '.join(f"{k} = ?" for k in data)
+                conn.execute(
+                    f"UPDATE rp_comparison_results SET {set_clause}, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE matter_id = ?",
+                    list(data.values()) + [matter_id]
+                )
+        else:
+            cols = ['matter_id'] + list(data.keys())
+            placeholders = ', '.join('?' * len(cols))
+            conn.execute(
+                f"INSERT INTO rp_comparison_results ({', '.join(cols)}) VALUES ({placeholders})",
+                [matter_id] + list(data.values())
+            )
+        row = conn.execute(
+            "SELECT * FROM rp_comparison_results WHERE matter_id = ?", (matter_id,)
+        ).fetchone()
+        return dict(row) if row else {}
 
 
-def save_verification_report(matter_id: int, report_json: str, overall_score: int,
-                               recommendation: str, reasoning: str):
-    """Save final verification report."""
-    log.info("Saving verification report | matter_id=%s", matter_id)
+def get_comparison_result(matter_id: int) -> dict | None:
     with get_db() as conn:
-        conn.execute(
-            """UPDATE insolvency_results SET verification_report = ?,
-               overall_compliance_score = ?, recommendation = ?, recommendation_reasoning = ?,
-               updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE matter_id = ?""",
-            (report_json, overall_score, recommendation, reasoning, matter_id)
-        )
+        row = conn.execute(
+            "SELECT * FROM rp_comparison_results WHERE matter_id = ?", (matter_id,)
+        ).fetchone()
+        return dict(row) if row else None
 
 
-# Archive / Restore
+# ---------------------------------------------------------------------------
+# Composite — get_matter_with_all_plans()
+# ---------------------------------------------------------------------------
 
-def archive_insolvency_matter(matter_id: int):
-    """Soft-delete: archive an insolvency matter."""
-    log.info("Archiving insolvency matter | matter_id=%s", matter_id)
-    with get_db() as conn:
-        conn.execute(
-            """UPDATE insolvency_matters SET archived = 1, archived_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-               WHERE id = ?""",
-            (matter_id,)
-        )
-
-
-def restore_insolvency_matter(matter_id: int):
-    """Restore an archived insolvency matter."""
-    log.info("Restoring insolvency matter | matter_id=%s", matter_id)
-    with get_db() as conn:
-        conn.execute(
-            "UPDATE insolvency_matters SET archived = 0, archived_at = NULL WHERE id = ?",
-            (matter_id,)
-        )
-
-
-def purge_insolvency_matter(matter_id: int):
-    """Permanently delete an archived insolvency matter."""
-    log.info("Purging insolvency matter | matter_id=%s", matter_id)
-    with get_db() as conn:
-        conn.execute("DELETE FROM insolvency_matters WHERE id = ? AND archived = 1", (matter_id,))
-
-
-def get_matter_with_documents_and_claims(matter_id: int) -> dict:
-    """Get full matter data including documents and creditor claims."""
-    matter = get_insolvency_matter(matter_id)
+def get_matter_with_all_plans(matter_id: int) -> dict | None:
+    """Return matter + its documents + creditor claims + plans (each with verification result)."""
+    matter = get_rp_matter(matter_id)
     if not matter:
         return None
-    docs_rows = get_matter_documents(matter_id)
-    # Enrich docs with doc details
-    docs = []
-    with get_db() as conn:
-        for d in docs_rows:
-            doc = conn.execute("SELECT page_count, status, original_filename FROM documents WHERE id = ?", (d['doc_id'],)).fetchone()
-            if doc:
-                d.update(dict(doc))
-            docs.append(d)
-    claims = get_creditor_claims(matter_id)
-    results_row = None
-    with get_db() as conn:
-        r = conn.execute("SELECT * FROM insolvency_results WHERE matter_id = ?", (matter_id,)).fetchone()
-        if r:
-            results_row = dict(r)
+
+    matter_docs   = get_matter_documents(matter_id)
+    claims        = get_creditor_claims(matter_id)
+    plans         = get_rp_plans(matter_id)
+    comparison    = get_comparison_result(matter_id)
+
+    for plan in plans:
+        plan['verification'] = get_verification_result(plan['id'])
+
     return {
-        'matter': matter,
-        'documents': docs,
-        'creditor_claims': claims,
-        'results': results_row or {},
+        'matter':       matter,
+        'documents':    matter_docs,
+        'claims':       claims,
+        'plans':        plans,
+        'comparison':   comparison,
     }
+
+
+# ---------------------------------------------------------------------------
+# Generic Workspace CRUD
+# ---------------------------------------------------------------------------
+
+def create_workspace(name: str, description: str = '', meta: dict | None = None) -> dict:
+    with get_db() as conn:
+        conn.execute(
+            "INSERT INTO workspaces (name, description, meta_json) VALUES (?, ?, ?)",
+            (name, description, json.dumps(meta or {}))
+        )
+        row = conn.execute(
+            "SELECT * FROM workspaces WHERE id = last_insert_rowid()"
+        ).fetchone()
+        return _ws_row(row)
+
+
+def get_workspaces() -> list[dict]:
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT * FROM workspaces WHERE status != 'deleted' ORDER BY updated_at DESC"
+        ).fetchall()
+        return [_ws_with_counts(conn, r) for r in rows]
+
+
+def get_workspace(ws_id: int) -> dict | None:
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT * FROM workspaces WHERE id = ?", (ws_id,)
+        ).fetchone()
+        if not row:
+            return None
+        return _ws_with_counts(conn, row)
+
+
+def update_workspace(ws_id: int, **kwargs) -> dict | None:
+    allowed = {'name', 'description', 'status', 'meta_json'}
+    cols = {k: v for k, v in kwargs.items() if k in allowed}
+    if 'meta' in kwargs:
+        cols['meta_json'] = json.dumps(kwargs['meta'])
+    if not cols:
+        return get_workspace(ws_id)
+    cols['updated_at'] = "strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+    set_clause = ', '.join(
+        f"{k} = {v}" if k == 'updated_at' else f"{k} = ?"
+        for k in cols
+    )
+    values = [v for k, v in cols.items() if k != 'updated_at']
+    with get_db() as conn:
+        conn.execute(
+            f"UPDATE workspaces SET {set_clause} WHERE id = ?",
+            values + [ws_id]
+        )
+        row = conn.execute("SELECT * FROM workspaces WHERE id = ?", (ws_id,)).fetchone()
+        return _ws_row(row) if row else None
+
+
+def delete_workspace(ws_id: int, permanent: bool = False):
+    with get_db() as conn:
+        if permanent:
+            conn.execute("DELETE FROM workspaces WHERE id = ?", (ws_id,))
+        else:
+            conn.execute(
+                "UPDATE workspaces SET status = 'deleted', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?",
+                (ws_id,)
+            )
+
+
+def add_document_to_workspace(ws_id: int, doc_id: int, role: str = 'document') -> dict:
+    with get_db() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO workspace_documents (workspace_id, doc_id, role) VALUES (?, ?, ?)",
+            (ws_id, doc_id, role)
+        )
+        row = conn.execute(
+            "SELECT * FROM workspace_documents WHERE workspace_id = ? AND doc_id = ?",
+            (ws_id, doc_id)
+        ).fetchone()
+        return dict(row)
+
+
+def remove_document_from_workspace(ws_id: int, doc_id: int):
+    with get_db() as conn:
+        conn.execute(
+            "DELETE FROM workspace_documents WHERE workspace_id = ? AND doc_id = ?",
+            (ws_id, doc_id)
+        )
+
+
+def get_workspace_documents(ws_id: int) -> list[dict]:
+    with get_db() as conn:
+        rows = conn.execute(
+            """SELECT d.*, wd.role, wd.created_at AS linked_at
+               FROM workspace_documents wd
+               JOIN documents d ON d.id = wd.doc_id
+               WHERE wd.workspace_id = ?
+               ORDER BY wd.role, wd.created_at""",
+            (ws_id,)
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def get_document_workspaces(doc_id: int) -> list[dict]:
+    """Return all workspaces a document belongs to."""
+    with get_db() as conn:
+        rows = conn.execute(
+            """SELECT w.*, wd.role
+               FROM workspace_documents wd
+               JOIN workspaces w ON w.id = wd.workspace_id
+               WHERE wd.doc_id = ? AND w.status != 'deleted'""",
+            (doc_id,)
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+# -- Internal helpers --------------------------------------------------------
+
+def _ws_row(row) -> dict:
+    d = dict(row)
+    try:
+        d['meta'] = json.loads(d.pop('meta_json', '{}') or '{}')
+    except Exception:
+        d['meta'] = {}
+    return d
+
+
+def _ws_with_counts(conn, row) -> dict:
+    d = _ws_row(row)
+    counts = conn.execute(
+        """SELECT role, COUNT(*) as cnt
+           FROM workspace_documents WHERE workspace_id = ? GROUP BY role""",
+        (d['id'],)
+    ).fetchall()
+    d['document_counts'] = {r['role']: r['cnt'] for r in counts}
+    d['document_count'] = sum(d['document_counts'].values())
+    return d

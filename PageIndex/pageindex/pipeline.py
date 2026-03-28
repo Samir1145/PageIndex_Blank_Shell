@@ -49,12 +49,13 @@ from pageindex.agents import (
     run_timeline_extractor,
     run_verifier,
 )
-from pageindex.agents.registrar.schema import AdversarialMatrix, FramedIssue  # noqa: F401
-from pageindex.agents.judge.schema import DraftCourtOrder, ReasonedDecision
-from pageindex.agents.analyst.schema import AnalystOutput
-from pageindex.agents.clerk.schema import StandardizedPartySubmission
-from pageindex.agents.verifier.schema import VerifiedPartySubmission
-from pageindex.agents.citation_auditor.schema import CitationAuditReport
+# Import schemas from domain-based locations
+from pageindex.domains.legal_adjudication.agents.registrar.schema import AdversarialMatrix, FramedIssue  # noqa: F401
+from pageindex.domains.legal_adjudication.agents.judge.schema import DraftCourtOrder, ReasonedDecision
+from pageindex.domains.legal_adjudication.agents.analyst.schema import AnalystOutput
+from pageindex.domains.legal_adjudication.agents.clerk.schema import StandardizedPartySubmission
+from pageindex.domains.legal_adjudication.agents.verifier.schema import VerifiedPartySubmission
+from pageindex.domains.legal_adjudication.agents.citation_auditor.schema import CitationAuditReport
 
 log = logging.getLogger(__name__)
 

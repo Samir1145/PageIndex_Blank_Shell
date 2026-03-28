@@ -1,0 +1,129 @@
+# domain.yaml
+# ---------------------------------------------------------------------------
+# Domain configuration for the PageIndex shell.
+# This file controls all domain-specific labelling, analysis passes, node
+# field display, and document roles without touching any shell code.
+#
+# To create a new domain deployment:
+#   1. Copy this file and fill in your domain values.
+#   2. Add prompt files under pageindex/prompts/analysis/ for each pass.
+#   3. Restart the server — GET /api/config returns these values.
+# ---------------------------------------------------------------------------
+
+app:
+  name: "PageIndex"
+  tagline: "Document Intelligence Platform"
+  # Icon for the dashboard header (emoji or leave blank)
+  icon: ""
+
+# ---------------------------------------------------------------------------
+# Workspace — the grouping unit (rename to "Matter", "Case", "Deal", etc.)
+# ---------------------------------------------------------------------------
+workspace:
+  # What to call a single group of documents
+  label_singular: "Workspace"
+  label_plural:   "Workspaces"
+  # CTA on the dashboard create button
+  create_label:   "New Workspace"
+  # Fields shown on each workspace card on the dashboard
+  # Values come from the workspace's `meta` JSON blob.
+  # type: text | number | date | badge
+  card_fields: []
+  # Example for IBC:
+  # card_fields:
+  #   - id: corporate_debtor
+  #     label: Corporate Debtor
+  #     type: text
+  #   - id: ip_name
+  #     label: IP Name
+  #     type: text
+
+# ---------------------------------------------------------------------------
+# Document roles — how documents are grouped inside a workspace
+# ---------------------------------------------------------------------------
+document_roles:
+  - id: document
+    label: "Documents"
+    # max: null means unlimited; max: 1 enforces single-doc constraint
+    max: null
+    description: "Upload any document to this workspace"
+  # Example for IBC:
+  # - id: information_memorandum
+  #   label: "Information Memorandum"
+  #   max: 1
+  # - id: resolution_plan
+  #   label: "Resolution Plan"
+  #   max: null
+
+# ---------------------------------------------------------------------------
+# Analysis passes — tabs shown in the document Analysis panel
+# Each pass calls an agent or prompt; results stored by pass id.
+# ---------------------------------------------------------------------------
+analysis_passes:
+  - id: summary
+    label: "Summary"
+    description: "High-level document summary"
+    model_tier: fast
+  - id: key_points
+    label: "Key Points"
+    description: "Important points and takeaways"
+    model_tier: fast
+  # Example for legal domain:
+  # - id: facts
+  #   label: "Facts"
+  #   model_tier: fast
+  # - id: citations
+  #   label: "Citations"
+  #   model_tier: fast
+  # - id: issues
+  #   label: "Issues"
+  #   model_tier: balanced
+  # - id: prayers
+  #   label: "Prayers / Relief"
+  #   model_tier: fast
+
+# ---------------------------------------------------------------------------
+# Node fields — what to display in the PageIndex tree node detail panel
+# These fields must be populated by the PageIndex tree-building prompts.
+# type: text | list | timeline (list of {date, event})
+# ---------------------------------------------------------------------------
+node_fields:
+  - id: summary
+    label: "Summary"
+    type: text
+  - id: key_facts
+    label: "Key Points"
+    type: list
+  # Example for legal domain:
+  # - id: citations
+  #   label: "Citations"
+  #   type: list
+  # - id: timeline_events
+  #   label: "Timeline"
+  #   type: timeline
+
+# ---------------------------------------------------------------------------
+# Pipeline stages — optional. Leave empty list for no pipeline UI.
+# When defined, a stage progress bar appears on the workspace home page.
+# ---------------------------------------------------------------------------
+pipeline:
+  enabled: false
+  stages: []
+  # Example for IBC:
+  # enabled: true
+  # stages:
+  #   - id: intake
+  #     label: "Document Intake"
+  #     description: "Extract structured data from IM and Resolution Plan"
+  #   - id: eligibility
+  #     label: "Eligibility (29A)"
+  #     description: "Verify applicant eligibility under Section 29A"
+  #   - id: compliance
+  #     label: "Compliance (R38)"
+  #     description: "Check mandatory contents per Regulation 38"
+  #   - id: financial
+  #     label: "Financial Check"
+  #     description: "Section 53 waterfall and financial viability"
+  #   - id: report
+  #     label: "Final Report"
+  #     description: "Compile verification report with recommendation"

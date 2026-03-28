@@ -1,5 +1,5 @@
 litellm==1.82.0
-pymupdf==1.26.4
+pymupdf>=1.26.4\npymupdf4llm>=1.27.0
 PyPDF2==3.0.1
 pdfplumber>=0.11.0
 python-dotenv==1.1.0
@@ -8,3 +8,4 @@ instructor>=1.14.4
 ocrmypdf>=16.0.0
 beautifulsoup4>=4.12.0
 pycryptodome>=3.20.0  # For Indian Kanoon API RSA key generation
+camelot-py[cv]>=1.0.0

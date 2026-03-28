@@ -10,7 +10,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from pageindex.agents.eligibility_29a.schema import Section29AReport
+from pageindex.domains.ibc_resolution_verification.agents.insolvency_verifier.schema import Section29AReport
 
 
 class TestEligibility29ASchema(unittest.TestCase):

@@ -48,15 +48,17 @@ from concurrent.futures import ThreadPoolExecutor
 import db
 from pageindex.utils import ConfigLoader
 from pageindex.liquidation_calculator import LiquidationCalculator, CreditorClaim
-from pageindex.agents.eligibility_29a import run_section_29a_check_sync
-from pageindex.agents.reg38_compliance import run_reg38_compliance_check_sync
-from pageindex.agents.financial_stress import run_financial_stress_test_sync
-from pageindex.agents.insolvency_verifier.schema import (
+
+# Import agents from IBC Resolution Verification domain
+from pageindex.domains.ibc_resolution_verification.agents.eligibility_29a.agent import run_section_29a_check_sync
+from pageindex.domains.ibc_resolution_verification.agents.reg38_compliance.agent import run_reg38_compliance_check_sync
+from pageindex.domains.ibc_resolution_verification.agents.financial_stress.agent import run_financial_stress_test_sync
+from pageindex.domains.ibc_resolution_verification.agents.insolvency_verifier.schema import (
     ResolutionPlanVerificationReport,
     ComplianceObjection,
 )
-from pageindex.agents.compliance_report import generate_compliance_report
-from pageindex.agents.intake import run_intake_agent_sync
+from pageindex.domains.ibc_resolution_verification.agents.compliance_report.agent import generate_compliance_report
+from pageindex.domains.ibc_resolution_verification.agents.intake.agent import run_intake_agent_sync
 log = logging.getLogger(__name__)
 
 # Load config for model selection

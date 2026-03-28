@@ -79,13 +79,7 @@ def _webhook_url() -> str:
 
 
 def _fire_webhook(level: str, message: str, ts: str) -> None:
-    """POST an error alert to the configured webhook in a background thread.
-
-    Supports Slack incoming webhooks (auto-detected by URL) and generic JSON.
-    The payload is:
-        {"level": "error", "message": "...", "ts": "HH:MM:SS.mmm", "source": "pageindex"}
-    For Slack URLs the "text" field is added for compatibility.
-    """
+    """POST an error alert to the configured webhook in a background thread."""
     url = _webhook_url()
     if not url:
         return
@@ -250,7 +244,7 @@ def _before():
     else:
         body_hint = ''
     detail = f' · {body_hint}' if body_hint else ''
-    _push_log('debug', f'→ {request.method} {path}{qs}{detail}')
+    _push_log('debug', f'-> {request.method} {path}{qs}{detail}')
 
 
 @app.after_request
@@ -263,7 +257,7 @@ def _after(response):
     ms = (time.perf_counter() - g._t0) * 1000
     lvl = 'error' if response.status_code >= 500 else \
           'warn'  if response.status_code >= 400 else 'info'
-    _push_log(lvl, f'← {response.status_code} {request.method} {path} ({ms:.0f}ms)')
+    _push_log(lvl, f'<- {response.status_code} {request.method} {path} ({ms:.0f}ms)')
     return response
 
 
@@ -328,7 +322,7 @@ def process_document(doc_id: int, file_path: str):
     filename = Path(file_path).name
     flag = _register_cancel_flag(doc_id)
     try:
-        _push_log('info', f'[doc:{doc_id}] ▶ Processing started — "{filename}"')
+        _push_log('info', f'[doc:{doc_id}] Processing started — "{filename}"')
         db.update_document_status(doc_id, 'processing')
 
         _push_log('debug', f'[doc:{doc_id}] Loading PageIndex config...')
@@ -337,7 +331,7 @@ def process_document(doc_id: int, file_path: str):
                             f'toc_check={opt.toc_check_page_num}  '
                             f'max_pages_per_node={opt.max_page_num_each_node}')
 
-        # ── Step 1: Detect scan + extract page texts (once, shared by indexer + page store) ──
+        # Step 1: Detect scan + extract page texts
         from pageindex.ocr import is_image_based, extract_pages as ocr_extract_pages
         _scanned = False
         try:
@@ -346,15 +340,15 @@ def process_document(doc_id: int, file_path: str):
             pass
 
         if _scanned:
-            _push_log('info', f'[doc:{doc_id}] 🔍 Scanned PDF detected — running OCR (Tesseract + vision fallback)…')
+            _push_log('info', f'[doc:{doc_id}] Scanned PDF detected — running OCR...')
             db.update_document_scan_status(doc_id, True, 'running')
             try:
                 page_list = ocr_extract_pages(file_path)
                 db.update_document_scan_status(doc_id, True, 'done')
-                _push_log('info', f'[doc:{doc_id}] ✓ OCR complete — {len(page_list)} pages extracted')
+                _push_log('info', f'[doc:{doc_id}] OCR complete — {len(page_list)} pages extracted')
             except Exception as ocr_err:
                 db.update_document_scan_status(doc_id, True, 'failed')
-                _push_log('error', f'[doc:{doc_id}] ✗ OCR failed: {ocr_err} — falling back to empty text')
+                _push_log('error', f'[doc:{doc_id}] OCR failed: {ocr_err} — falling back to empty text')
                 page_list = [('', 0)] * (db.get_document(doc_id).get('page_count') or 1)
         else:
             _push_log('debug', f'[doc:{doc_id}] Native text PDF — standard extraction')
@@ -369,7 +363,7 @@ def process_document(doc_id: int, file_path: str):
 
         # Check if cancelled while LLM was running — discard result
         if flag.is_set():
-            _push_log('info', f'[doc:{doc_id}] ⏹ Cancelled — discarding result, reverting to pending')
+            _push_log('info', f'[doc:{doc_id}] Cancelled — discarding result, reverting to pending')
             db.update_document_status(doc_id, 'pending')
             return
 
@@ -382,7 +376,7 @@ def process_document(doc_id: int, file_path: str):
         node_count, depth = _count_and_depth(structure)
         page_count = _get_max_page(structure)
         _push_log('debug', f'[doc:{doc_id}] Tree stats: {node_count} nodes, '
-                            f'depth={depth}, pages=1–{page_count}')
+                            f'depth={depth}, pages=1-{page_count}')
 
         _push_log('debug', f'[doc:{doc_id}] Serialising tree JSON...')
         tree_json_str = json.dumps(result)
@@ -403,18 +397,18 @@ def process_document(doc_id: int, file_path: str):
         sidecar = str(file_path).replace('.pdf', '_structure.json')
         with open(sidecar, 'w', encoding='utf-8') as f:
             json.dump(result, f, indent=2, ensure_ascii=False)
-        _push_log('debug', f'[doc:{doc_id}] Sidecar JSON written → {Path(sidecar).name}')
+        _push_log('debug', f'[doc:{doc_id}] Sidecar JSON written -> {Path(sidecar).name}')
 
         db.update_document_status(doc_id, 'done', page_count=page_count, processed_at=_utcnow())
         db.cache_put(doc_id, result)
 
-        # Store extracted page texts (reuse already-extracted page_list — no second OCR pass)
+        # Store extracted page texts
         _push_log('debug', f'[doc:{doc_id}] Storing page texts ({len(page_list)} pages)...')
         db.save_page_texts(doc_id, [text for text, _ in page_list])
         _push_log('debug', f'[doc:{doc_id}] Page texts stored')
 
         total_ms = (time.perf_counter() - t_start) * 1000
-        _push_log('info', f'[doc:{doc_id}] ✓ Done — {node_count} nodes · '
+        _push_log('info', f'[doc:{doc_id}] Done — {node_count} nodes · '
                            f'{page_count} pages · depth {depth} · {total_ms:.0f}ms total')
 
     except Exception as e:
@@ -422,10 +416,10 @@ def process_document(doc_id: int, file_path: str):
         tb = traceback.format_exc()
         if not flag.is_set():
             db.update_document_status(doc_id, 'failed', error_message=str(e))
-            _push_log('error', f'[doc:{doc_id}] ✗ Failed — {e}')
+            _push_log('error', f'[doc:{doc_id}] Failed — {e}')
             _push_log('error', f'[doc:{doc_id}] Traceback:\n{tb}')
         else:
-            _push_log('info', f'[doc:{doc_id}] ⏹ Cancelled (exception during cancel) — reverting to pending')
+            _push_log('info', f'[doc:{doc_id}] Cancelled (exception during cancel) — reverting to pending')
             db.update_document_status(doc_id, 'pending')
     finally:
         _clear_cancel_flag(doc_id)
@@ -461,13 +455,28 @@ def create_folder():
         return jsonify({'error': 'name is required'}), 400
     folder = db.create_folder(name, parent_id)
     parent_hint = f' (parent={parent_id})' if parent_id else ''
-    _push_log('info', f'[folders] Created folder "{name}" → id={folder["id"]}{parent_hint}')
+    _push_log('info', f'[folders] Created folder "{name}" -> id={folder["id"]}{parent_hint}')
     return jsonify(folder), 201
+
+
+@app.route('/api/folders/<int:folder_id>', methods=['PATCH'])
+def rename_folder(folder_id):
+    data = request.get_json(silent=True) or {}
+    name = (data.get('name') or '').strip()
+    if not name:
+        return jsonify({'error': 'name required'}), 400
+    with db.get_db() as conn:
+        conn.execute('UPDATE folders SET name = ? WHERE id = ?', (name, folder_id))
+        row = conn.execute('SELECT * FROM folders WHERE id = ?', (folder_id,)).fetchone()
+    if not row:
+        return jsonify({'error': 'Not found'}), 404
+    _push_log('info', f'[folders] Renamed folder {folder_id} → "{name}"')
+    return jsonify(dict(row))
 
 
 @app.route('/api/folders/<int:folder_id>', methods=['DELETE'])
 def delete_folder(folder_id):
-    _push_log('info', f'[folders] Deleting folder id={folder_id} (cascades to documents)')
+    _push_log('info', f'[folders] Deleting folder id={folder_id} (docs moved to root via SET NULL)')
     db.delete_folder(folder_id)
     _push_log('info', f'[folders] Folder id={folder_id} deleted')
     return '', 204
@@ -580,7 +589,7 @@ def upload_document():
         file_size=file_size,
         page_count=page_count,
     )
-    _push_log('info', f'[upload] ✓ Registered "{pdf_file.filename}" as doc:{doc["id"]} '
+    _push_log('info', f'[upload] Registered "{pdf_file.filename}" as doc:{doc["id"]} '
                        f'({file_size // 1024} KB) — ready for processing')
     return jsonify({'id': doc['id'], 'status': 'pending',
                     'original_filename': pdf_file.filename,
@@ -633,11 +642,11 @@ def cancel_processing(doc_id):
 # ---------------------------------------------------------------------------
 
 def _parse_document(doc_id: int, file_path: str):
-    """Step 1: Extract page texts (OCR or native). Sets status → 'parsed'."""
+    """Step 1: Extract page texts (OCR or native). Sets status -> 'parsed'."""
     t_start = time.perf_counter()
     filename = Path(file_path).name
     try:
-        _push_log('info', f'[doc:{doc_id}] ▶ Parse started — "{filename}"')
+        _push_log('info', f'[doc:{doc_id}] Parse started — "{filename}"')
         db.update_document_status(doc_id, 'parsing')
 
         from pageindex.ocr import is_image_based, extract_pages as ocr_extract_pages
@@ -648,15 +657,15 @@ def _parse_document(doc_id: int, file_path: str):
             pass
 
         if _scanned:
-            _push_log('info', f'[doc:{doc_id}] 🔍 Scanned PDF — running OCR…')
+            _push_log('info', f'[doc:{doc_id}] Scanned PDF — running OCR...')
             db.update_document_scan_status(doc_id, True, 'running')
             try:
                 page_list = ocr_extract_pages(file_path)
                 db.update_document_scan_status(doc_id, True, 'done')
-                _push_log('info', f'[doc:{doc_id}] ✓ OCR complete — {len(page_list)} pages')
+                _push_log('info', f'[doc:{doc_id}] OCR complete — {len(page_list)} pages')
             except Exception as ocr_err:
                 db.update_document_scan_status(doc_id, True, 'failed')
-                _push_log('error', f'[doc:{doc_id}] ✗ OCR failed: {ocr_err}')
+                _push_log('error', f'[doc:{doc_id}] OCR failed: {ocr_err}')
                 page_list = [('', 0)] * (db.get_document(doc_id).get('page_count') or 1)
         else:
             _push_log('debug', f'[doc:{doc_id}] Native PDF — text extraction')
@@ -665,22 +674,22 @@ def _parse_document(doc_id: int, file_path: str):
 
         db.save_page_texts(doc_id, [text for text, _ in page_list])
         ms = (time.perf_counter() - t_start) * 1000
-        _push_log('info', f'[doc:{doc_id}] ✓ Parse done — {len(page_list)} pages in {ms:.0f}ms')
+        _push_log('info', f'[doc:{doc_id}] Parse done — {len(page_list)} pages in {ms:.0f}ms')
         db.update_document_status(doc_id, 'parsed')
     except Exception as e:
         import traceback
         tb = traceback.format_exc()
         db.update_document_status(doc_id, 'failed', error_message=str(e))
-        _push_log('error', f'[doc:{doc_id}] ✗ Parse failed — {e}\n{tb}')
+        _push_log('error', f'[doc:{doc_id}] Parse failed — {e}\n{tb}')
 
 
 def _structure_document(doc_id: int, file_path: str):
-    """Step 2: Build LLM tree index using pre-extracted page texts. Sets status → 'done'."""
+    """Step 2: Build LLM tree index using pre-extracted page texts. Sets status -> 'done'."""
     t_start = time.perf_counter()
     filename = Path(file_path).name
     flag = _register_cancel_flag(doc_id)
     try:
-        _push_log('info', f'[doc:{doc_id}] ▶ Structure started — "{filename}"')
+        _push_log('info', f'[doc:{doc_id}] Structure started — "{filename}"')
         db.update_document_status(doc_id, 'structuring')
 
         # Load pre-extracted page texts from DB
@@ -709,7 +718,7 @@ def _structure_document(doc_id: int, file_path: str):
         _push_log('info', f'[doc:{doc_id}] PageIndex finished in {pi_ms:.0f}ms')
 
         if flag.is_set():
-            _push_log('info', f'[doc:{doc_id}] ⏹ Cancelled — reverting to parsed')
+            _push_log('info', f'[doc:{doc_id}] Cancelled — reverting to parsed')
             db.update_document_status(doc_id, 'parsed')
             return
 
@@ -735,17 +744,17 @@ def _structure_document(doc_id: int, file_path: str):
         db.cache_put(doc_id, result)
 
         total_ms = (time.perf_counter() - t_start) * 1000
-        _push_log('info', f'[doc:{doc_id}] ✓ Structure done — {node_count} nodes · '
+        _push_log('info', f'[doc:{doc_id}] Structure done — {node_count} nodes · '
                            f'{page_count} pages · depth {depth} · {total_ms:.0f}ms total')
     except Exception as e:
         import traceback
         tb = traceback.format_exc()
         if not flag.is_set():
             db.update_document_status(doc_id, 'failed', error_message=str(e))
-            _push_log('error', f'[doc:{doc_id}] ✗ Structure failed — {e}\n{tb}')
+            _push_log('error', f'[doc:{doc_id}] Structure failed — {e}\n{tb}')
         else:
             db.update_document_status(doc_id, 'parsed')
-            _push_log('info', f'[doc:{doc_id}] ⏹ Cancelled during exception — reverted to parsed')
+            _push_log('info', f'[doc:{doc_id}] Cancelled during exception — reverted to parsed')
     finally:
         _clear_cancel_flag(doc_id)
 
@@ -791,13 +800,8 @@ def serve_document_file(doc_id):
 
 
 def _raw_text_to_blocks(raw: str) -> list:
-    """Split raw page text into display blocks with lightweight header detection.
-
-    PyPDF2 uses \\n[ \\t]*\\n (blank-ish lines) as paragraph separators, not
-    bare \\n\\n, so we normalise first.
-    """
+    """Split raw page text into display blocks with lightweight header detection."""
     import re
-    # Normalise any line that is only whitespace into a blank separator
     normalised = re.sub(r'\n[ \t]+\n', '\n\n', raw)
     normalised = re.sub(r'\n{3,}', '\n\n', normalised)
     paragraphs = normalised.split('\n\n')
@@ -826,7 +830,7 @@ def get_document_text(doc_id):
 
     page_param = request.args.get('page', '1')
 
-    # ── All-pages mode: used by the continuous-scroll text panel ────────────
+    # All-pages mode: used by the continuous-scroll text panel
     if page_param == 'all':
         with db.get_db() as conn:
             rows = conn.execute(
@@ -883,10 +887,9 @@ def get_document_text(doc_id):
             _push_log('error', f'[text] doc:{doc_id} all-pages — {e}')
             return jsonify({'error': str(e)}), 500
 
-    # ── Single-page mode (legacy, still used internally) ─────────────────────
+    # Single-page mode
     page_num = int(page_param) if page_param.isdigit() else 1
 
-    # ── Primary path: serve from DB (stored during processing) ──────────────
     stored = db.get_page_text(doc_id, page_num)
     if stored is not None:
         blocks = _raw_text_to_blocks(stored['text'])
@@ -900,7 +903,7 @@ def get_document_text(doc_id):
             'source': 'db',
         })
 
-    # ── Fallback: live extraction for docs processed before this change ──────
+    # Fallback: live extraction
     fp = Path(doc['file_path'])
     if not fp.exists():
         return jsonify({'error': 'File not found on disk'}), 404
@@ -1003,10 +1006,9 @@ def create_pin(doc_id):
 def _run_note_builder_thread(doc_id: int, model: str):
     """Background thread: run Note Builder Agent and persist results."""
     try:
-        _push_log('info', f'[note_builder] doc:{doc_id} ▶ Starting Note Builder Agent')
+        _push_log('info', f'[note_builder] doc:{doc_id} Starting Note Builder Agent')
         db.update_notes_status(doc_id, 'generating')
 
-        # Fetch full page text with [PAGE N] markers
         document_text = db.get_all_page_texts(doc_id)
         if not document_text:
             _push_log('warn', f'[note_builder] doc:{doc_id} — no page text found, cannot generate notes')
@@ -1029,7 +1031,7 @@ def _run_note_builder_thread(doc_id: int, model: str):
         ]
         db.save_agent_notes(doc_id, notes)
         db.update_notes_status(doc_id, 'done')
-        _push_log('info', f'[note_builder] doc:{doc_id} ✓ Done — {len(notes)} notes generated')
+        _push_log('info', f'[note_builder] doc:{doc_id} Done — {len(notes)} notes generated')
 
     except Exception as e:
         _push_log('error', f'[note_builder] doc:{doc_id} — Error: {e}')
@@ -1059,7 +1061,7 @@ def generate_notes(doc_id):
 
 
 # ---------------------------------------------------------------------------
-# Document Analysis (Option B — 4 specialised passes)
+# Document Analysis (4 specialised passes)
 # ---------------------------------------------------------------------------
 
 def _run_document_analysis_thread(doc_id: int, model: str):
@@ -1078,7 +1080,6 @@ def _run_document_analysis_thread(doc_id: int, model: str):
         if not doc_text.strip():
             raise ValueError("No page text available — document may not be fully indexed yet")
 
-        # Pass 1 (Facts) + Pass 2 (Citations) — run in parallel
         _push_log('info', f'[analysis] doc:{doc_id} Pass 1+2: Facts + Citations (parallel)')
         facts_result = citations_result = None
 
@@ -1096,7 +1097,6 @@ def _run_document_analysis_thread(doc_id: int, model: str):
 
         _push_log('info', f'[analysis] doc:{doc_id} Pass 1 done: {len(facts_result.facts)} facts | Pass 2 done: {len(citations_result.citations)} citations')
 
-        # Pass 3 — Issues (needs facts + citations)
         _push_log('info', f'[analysis] doc:{doc_id} Pass 3: Issues')
         issues_result = run_issues_extractor(
             model=model,
@@ -1106,7 +1106,6 @@ def _run_document_analysis_thread(doc_id: int, model: str):
         )
         _push_log('info', f'[analysis] doc:{doc_id} Pass 3 done: {len(issues_result.issues)} issues')
 
-        # Pass 4 — Prayers (needs issues)
         _push_log('info', f'[analysis] doc:{doc_id} Pass 4: Prayers')
         prayers_result = run_prayers_extractor(
             model=model,
@@ -1166,7 +1165,6 @@ def get_document_analysis(doc_id):
             return []
         try:
             parsed = _json.loads(raw)
-            # Each result is wrapped: {"facts": [...]} or {"citations": [...]} etc.
             key = list(parsed.keys())[0] if isinstance(parsed, dict) else None
             return parsed[key] if key else parsed
         except Exception:
@@ -1180,6 +1178,31 @@ def get_document_analysis(doc_id):
         'issues':    _parse('issues_json'),
         'prayers':   _parse('prayers_json'),
     })
+
+
+@app.route('/api/documents/<int:doc_id>', methods=['PATCH'])
+def update_document(doc_id):
+    doc = db.get_document(doc_id)
+    if not doc:
+        return jsonify({'error': 'Not found'}), 404
+    data = request.get_json(silent=True) or {}
+    updates, params = [], []
+    if 'original_filename' in data:
+        name = (data['original_filename'] or '').strip()
+        if not name:
+            return jsonify({'error': 'filename required'}), 400
+        updates.append('original_filename = ?'); params.append(name)
+        _push_log('info', f'[documents] Renamed doc:{doc_id} → "{name}"')
+    if 'folder_id' in data:
+        fid = data['folder_id']  # None = move to root
+        updates.append('folder_id = ?'); params.append(fid)
+        _push_log('info', f'[documents] Moved doc:{doc_id} → folder:{fid}')
+    if not updates:
+        return jsonify({'error': 'nothing to update'}), 400
+    params.append(doc_id)
+    with db.get_db() as conn:
+        conn.execute(f'UPDATE documents SET {", ".join(updates)} WHERE id = ?', params)
+    return jsonify(db.get_document(doc_id))
 
 
 @app.route('/api/documents/<int:doc_id>', methods=['DELETE'])
@@ -1258,7 +1281,6 @@ def get_metrics():
     """Return accumulated LLM call metrics (tokens, cost, latency) since last reset."""
     from pageindex.shared.llm import get_metrics as _get_metrics
     data = _get_metrics()
-    # Add derived averages if there have been any calls
     calls = data.get('total_calls', 0)
     if calls:
         data['avg_latency_ms']   = round(data['total_latency_ms'] / calls, 1)
@@ -1292,7 +1314,7 @@ def search():
     scope = f'doc:{doc_id}' if doc_id else 'all docs'
     _push_log('info', f'[search] Query: "{query}" [{scope}]')
     results = db.search_nodes(query, doc_id=doc_id)
-    _push_log('info', f'[search] "{query}" → {len(results)} result(s)')
+    _push_log('info', f'[search] "{query}" -> {len(results)} result(s)')
     if results:
         preview = ', '.join(f'"{r["title"]}"' for r in results[:3])
         _push_log('debug', f'[search] Top results: {preview}')
@@ -1327,860 +1349,101 @@ def process_pdf_legacy():
 
 
 # ---------------------------------------------------------------------------
-# Cases — Adversarial Multi-Agent Pipeline
+# Domain config
 # ---------------------------------------------------------------------------
 
-@app.route('/api/cases', methods=['GET'])
-def list_cases():
-    return jsonify({'cases': db.list_cases_with_summary()})
-
-
-@app.route('/api/cases', methods=['POST'])
-def create_case():
-    data = request.get_json(force=True)
-    title = (data.get('title') or '').strip()
-    if not title:
-        return jsonify({'error': 'title is required'}), 400
-    model = data.get('model', 'gpt-4o-2024-11-20')
-    case = db.create_case(title, model)
-    return jsonify(case), 201
-
-
-@app.route('/api/cases/<int:case_id>', methods=['GET'])
-def get_case(case_id):
-    case = db.get_case(case_id)
-    if not case:
-        return jsonify({'error': 'Not found'}), 404
-    docs = db.get_case_documents(case_id)
-    result = db.get_case_result(case_id)
-    return jsonify({'case': case, 'documents': docs, 'result': result})
-
-
-@app.route('/api/cases/<int:case_id>', methods=['DELETE'])
-def delete_case(case_id):
-    db.delete_case(case_id)
-    return jsonify({'ok': True})
-
-
-@app.route('/api/cases/<int:case_id>/restore', methods=['POST'])
-def restore_case(case_id):
-    db.restore_case(case_id)
-    return jsonify({'ok': True})
-
-
-@app.route('/api/cases/<int:case_id>/purge', methods=['DELETE'])
-def purge_case(case_id):
-    db.purge_case(case_id)
-    return jsonify({'ok': True})
-
-
-@app.route('/api/cases/archived', methods=['GET'])
-def list_archived_cases():
-    return jsonify({'cases': db.list_archived_cases()})
-
-
-@app.route('/api/cases/<int:case_id>/documents', methods=['POST'])
-def add_case_document(case_id):
-    """Attach an existing document (by doc_id) to a case as Petitioner or Respondent."""
-    case = db.get_case(case_id)
-    if not case:
-        return jsonify({'error': 'Case not found'}), 404
-    data = request.get_json(force=True)
-    doc_id = data.get('doc_id')
-    party_role = data.get('party_role', '').strip()
-    document_type = data.get('document_type', 'Petition').strip()
-    if party_role not in ('Petitioner', 'Respondent'):
-        return jsonify({'error': "party_role must be 'Petitioner' or 'Respondent'"}), 400
-    cd = db.add_case_document(case_id, doc_id, party_role, document_type)
-    return jsonify(cd), 201
-
-
-@app.route('/api/cases/<int:case_id>/documents/<int:case_doc_id>', methods=['DELETE'])
-def remove_case_document(case_id, case_doc_id):
-    """Detach a document from a case (removes case_document row only)."""
-    case = db.get_case(case_id)
-    if not case:
-        return jsonify({'error': 'Case not found'}), 404
-    db.detach_case_document(case_id, case_doc_id)
-    return jsonify({'ok': True})
-
-
-@app.route('/api/cases/<int:case_id>/party-names', methods=['PATCH'])
-def update_party_names(case_id):
-    case = db.get_case(case_id)
-    if not case:
-        return jsonify({'error': 'Case not found'}), 404
-    data = request.get_json(force=True)
-    role = data.get('role', '').strip()
-    name = (data.get('name') or '').strip()
-    if role not in ('Petitioner', 'Respondent') or not name:
-        return jsonify({'error': 'role and name are required'}), 400
-    db.update_case_party_names(case_id, role, name)
-    return jsonify({'ok': True})
-
-
-def _run_clerk_bg(case_id: int):
-    from pageindex.pipeline import run_pipeline_clerk
+@app.route('/api/config', methods=['GET'])
+def get_domain_config():
+    """Return domain.yaml so the frontend can render itself generically."""
     try:
-        run_pipeline_clerk(case_id)
-    except Exception as exc:
-        log.error("Background clerk failed | case_id=%s | %s", case_id, exc)
-
-
-def _run_registrar_bg(case_id: int):
-    from pageindex.pipeline import run_pipeline_registrar
-    try:
-        run_pipeline_registrar(case_id)
-    except Exception as exc:
-        log.error("Background registrar failed | case_id=%s | %s", case_id, exc)
-
-
-def _run_procedural_bg(case_id: int):
-    from pageindex.pipeline import run_pipeline_procedural
-    try:
-        run_pipeline_procedural(case_id)
-    except Exception as exc:
-        log.error("Background procedural failed | case_id=%s | %s", case_id, exc)
-
-
-def _run_devils_advocate_bg(case_id: int):
-    from pageindex.pipeline import run_pipeline_devils_advocate
-    try:
-        run_pipeline_devils_advocate(case_id)
-    except Exception as exc:
-        log.error("Background devil's advocate failed | case_id=%s | %s", case_id, exc)
-
-
-def _run_judge_bg(case_id: int):
-    from pageindex.pipeline import run_pipeline_judge
-    try:
-        run_pipeline_judge(case_id)
-    except Exception as exc:
-        log.error("Background judge failed | case_id=%s | %s", case_id, exc)
-
-
-def _run_drafter_bg(case_id: int, forum: str, jurisdiction_style: str):
-    from pageindex.pipeline import run_pipeline_drafter
-    try:
-        run_pipeline_drafter(case_id, forum=forum, jurisdiction_style=jurisdiction_style)
-    except Exception as exc:
-        log.error("Background drafter failed | case_id=%s | %s", case_id, exc)
-
-
-@app.route('/api/cases/<int:case_id>/run/clerk', methods=['POST'])
-def run_clerk_stage(case_id):
-    """Trigger Clerk Agent stage in background."""
-    case = db.get_case(case_id)
-    if not case:
-        return jsonify({'error': 'Case not found'}), 404
-    if case['status'].endswith('_running'):
-        return jsonify({'error': f"Stage already running: '{case['status']}'"}), 409
-    t = threading.Thread(target=_run_clerk_bg, args=(case_id,), daemon=True)
-    t.start()
-    return jsonify({'status': 'clerk_running', 'case_id': case_id})
-
-
-@app.route('/api/cases/<int:case_id>/run/registrar', methods=['POST'])
-def run_registrar_stage(case_id):
-    """Trigger Registrar Agent stage in background (requires verifier_done or clerk_done)."""
-    case = db.get_case(case_id)
-    if not case:
-        return jsonify({'error': 'Case not found'}), 404
-    if case['status'] not in ('verifier_done', 'clerk_done'):
-        return jsonify({'error': f"Registrar requires 'verifier_done' or 'clerk_done', current status: '{case['status']}'"}), 409
-    t = threading.Thread(target=_run_registrar_bg, args=(case_id,), daemon=True)
-    t.start()
-    return jsonify({'status': 'registrar_running', 'case_id': case_id})
-
-
-@app.route('/api/cases/<int:case_id>/run/procedural', methods=['POST'])
-def run_procedural_stage(case_id):
-    """Trigger Procedural Agent stage in background (requires registrar_done)."""
-    case = db.get_case(case_id)
-    if not case:
-        return jsonify({'error': 'Case not found'}), 404
-    if case['status'] not in ('registrar_done',):
-        return jsonify({'error': f"Procedural Agent requires 'registrar_done', current status: '{case['status']}'"}), 409
-    t = threading.Thread(target=_run_procedural_bg, args=(case_id,), daemon=True)
-    t.start()
-    return jsonify({'status': 'procedural_running', 'case_id': case_id})
-
-
-@app.route('/api/cases/<int:case_id>/run/devils_advocate', methods=['POST'])
-def run_devils_advocate_stage(case_id):
-    """Trigger Devil's Advocate Agent stage in background (requires procedural_done)."""
-    case = db.get_case(case_id)
-    if not case:
-        return jsonify({'error': 'Case not found'}), 404
-    if case['status'] not in ('procedural_done',):
-        return jsonify({'error': f"Devil's Advocate requires 'procedural_done', current status: '{case['status']}'"}), 409
-    t = threading.Thread(target=_run_devils_advocate_bg, args=(case_id,), daemon=True)
-    t.start()
-    return jsonify({'status': 'devils_advocate_running', 'case_id': case_id})
-
-
-@app.route('/api/cases/<int:case_id>/review', methods=['POST'])
-def review_matrix(case_id):
-    """Human review gate: approve or reject the AdversarialMatrix."""
-    data = request.get_json(force=True)
-    action = data.get('action', '').lower()
-    if action == 'approve':
-        db.approve_matrix(case_id)
-        return jsonify({'status': 'review_approved'})
-    elif action == 'reject':
-        reason = data.get('reason', '') or ''
-        db.reject_matrix(case_id, reason=reason)
-        return jsonify({'status': 'review_rejected'})
-    return jsonify({'error': "action must be 'approve' or 'reject'"}), 400
-
-
-@app.route('/api/cases/<int:case_id>/run/judge', methods=['POST'])
-def run_judge_stage(case_id):
-    """Trigger Judge Agent stage in background (requires review_approved)."""
-    case = db.get_case(case_id)
-    if not case:
-        return jsonify({'error': 'Case not found'}), 404
-    if case['status'] != 'review_approved':
-        return jsonify({'error': f"Judge requires 'review_approved', current status: '{case['status']}'"}), 409
-    t = threading.Thread(target=_run_judge_bg, args=(case_id,), daemon=True)
-    t.start()
-    return jsonify({'status': 'judge_running', 'case_id': case_id})
-
-
-@app.route('/api/cases/<int:case_id>/run/drafter', methods=['POST'])
-def run_drafter_stage(case_id):
-    """Trigger Drafting Agent stage in background (requires judge_done).
-
-    Body (optional JSON):
-        forum              -- Court name/location string
-        jurisdiction_style -- "indian_high_court" | "supreme_court" | "district_court" | "custom"
-    """
-    case = db.get_case(case_id)
-    if not case:
-        return jsonify({'error': 'Case not found'}), 404
-    if case['status'] != 'judge_done':
-        return jsonify({'error': f"Drafter requires 'judge_done', current status: '{case['status']}'"}), 409
-    data = request.get_json(silent=True) or {}
-    forum = data.get('forum', '')
-    jurisdiction_style = data.get('jurisdiction_style', 'indian_high_court')
-    t = threading.Thread(
-        target=_run_drafter_bg,
-        args=(case_id, forum, jurisdiction_style),
-        daemon=True,
-    )
-    t.start()
-    return jsonify({'status': 'drafter_running', 'case_id': case_id})
-
-
-# ---------------------------------------------------------------------------
-# Sample case seeder — Ramesh Kumar v. Municipal Corporation of Delhi
-# Covers all 7 pipeline stages with realistic content.
-# ---------------------------------------------------------------------------
-
-_SAMPLE_CLERK_PETITIONER = {
-    "party_role": "Petitioner",
-    "document_type": "Petition",
-    "extracted_facts": [
-        {"statement": "The Petitioner, Ramesh Kumar, is the registered owner of Plot No. 47-B, Sector 12, Rohini, New Delhi, having purchased it under Sale Deed dated 14 March 2018.", "page_index": 2, "verified": True},
-        {"statement": "The Municipal Corporation issued a demand notice dated 7 June 2024 assessing the annual rental value of the property at ₹4,80,000, resulting in a property tax demand of ₹57,600.", "page_index": 3, "verified": True},
-        {"statement": "The property is a single-storey residential building of 120 sq. yards with no commercial use.", "page_index": 4, "verified": True},
-        {"statement": "The Petitioner paid all previous property tax dues without default from 2018 to 2023 at an assessed rental value of ₹1,20,000 per annum.", "page_index": 5, "verified": True},
-        {"statement": "No notice of re-assessment or opportunity of hearing was granted to the Petitioner before the revised demand was issued.", "page_index": 6, "verified": True}
-    ],
-    "issues_raised": [
-        "Whether the re-assessment of Annual Rental Value was conducted in compliance with Section 116 of the DMC Act, 1957.",
-        "Whether the failure to issue prior notice and afford a hearing violates the principles of natural justice.",
-        "Whether the four-fold increase in ARV without any change in property use or structure is arbitrary."
-    ],
-    "cited_laws_and_cases": [
-        {"citation": "Delhi Municipal Corporation Act, 1957, Section 116", "page_index": 7, "verified": True},
-        {"citation": "Delhi Municipal Corporation Act, 1957, Section 123", "page_index": 7, "verified": True},
-        {"citation": "Maneka Gandhi v. Union of India, AIR 1978 SC 597", "page_index": 8, "verified": True},
-        {"citation": "Chhotu Ram v. Municipal Corporation of Delhi, (2001) 95 DLT 384", "page_index": 8, "verified": True}
-    ],
-    "prayers": [
-        "Quash the demand notice dated 7 June 2024.",
-        "Direct the Respondent to reassess the property after issuing notice and conducting a hearing.",
-        "Stay the demand during pendency of the petition.",
-        "Award costs of the petition to the Petitioner."
-    ]
-}
-
-_SAMPLE_CLERK_RESPONDENT = {
-    "party_role": "Respondent",
-    "document_type": "Reply",
-    "extracted_facts": [
-        {"statement": "The Municipal Corporation of Delhi conducted a city-wide re-assessment survey in 2024 pursuant to the Property Tax Revision Policy 2023.", "page_index": 2, "verified": True},
-        {"statement": "The revised ARV for Plot No. 47-B was determined based on the circle rate applicable to Sector 12, Rohini as notified by the Government of NCT of Delhi.", "page_index": 3, "verified": True},
-        {"statement": "A general public notice of the re-assessment exercise was published in two newspapers on 15 January 2024 and displayed at ward offices.", "page_index": 4, "verified": True},
-        {"statement": "The property falls in Category B under the Unit Area Method of assessment, which attracts a higher rate than previously applied.", "page_index": 5, "verified": True},
-        {"statement": "The demand notice itself serves as the communication of the revised assessment and the Petitioner may file objections under Section 123 within 30 days.", "page_index": 6, "verified": True}
-    ],
-    "issues_raised": [
-        "Whether a general public notice of re-assessment satisfies the notice requirement under Section 116 of the DMC Act.",
-        "Whether the Unit Area Method validly replaces the previous ARV-based assessment.",
-        "Whether the Petitioner's right to file objections under Section 123 is an adequate remedy."
-    ],
-    "cited_laws_and_cases": [
-        {"citation": "Delhi Municipal Corporation Act, 1957, Section 116", "page_index": 7, "verified": True},
-        {"citation": "Delhi Municipal Corporation Act, 1957, Section 123", "page_index": 7, "verified": True},
-        {"citation": "Property Tax Revision Policy, GNCTD, 2023", "page_index": 8, "verified": True},
-        {"citation": "Municipal Corporation of Delhi v. Birla Cotton Spinning, (1968) 3 SCR 251", "page_index": 9, "verified": True},
-        {"citation": "Article 226, Constitution of India", "page_index": 9, "verified": True}
-    ],
-    "prayers": [
-        "Dismiss the writ petition as not maintainable — an efficacious alternative remedy exists under Section 123.",
-        "Uphold the re-assessment as lawful and in accordance with the Policy of 2023.",
-        "Award costs against the Petitioner."
-    ]
-}
-
-# ---------------------------------------------------------------------------
-# Stage 2 — Verifier outputs
-# ---------------------------------------------------------------------------
-
-_SAMPLE_VERIFIER_PETITIONER = {
-    "overall_confidence": 0.91,
-    "flags": [
-        {
-            "flag_type": "citation_not_found",
-            "severity": "warning",
-            "affected_field": "cited_laws_and_cases[3]",
-            "description": "Chhotu Ram v. Municipal Corporation of Delhi, (2001) 95 DLT 384 — the citation string does not appear verbatim in the document text. The case is referenced by name only without the full citation on page 8."
-        }
-    ],
-    "citation_audit": [
-        {"citation": "Delhi Municipal Corporation Act, 1957, Section 116", "found_in_page_text": True, "exact_quote": "…as required under Section 116 of the Delhi Municipal Corporation Act, 1957…"},
-        {"citation": "Delhi Municipal Corporation Act, 1957, Section 123", "found_in_page_text": True, "exact_quote": "…Section 123 of the DMC Act provides for filing of objections within 30 days…"},
-        {"citation": "Maneka Gandhi v. Union of India, AIR 1978 SC 597", "found_in_page_text": True, "exact_quote": "…as held by the Supreme Court in Maneka Gandhi v. Union of India, AIR 1978 SC 597…"},
-        {"citation": "Chhotu Ram v. Municipal Corporation of Delhi, (2001) 95 DLT 384", "found_in_page_text": False, "exact_quote": None}
-    ],
-    "internal_contradictions": []
-}
-
-_SAMPLE_VERIFIER_RESPONDENT = {
-    "overall_confidence": 0.87,
-    "flags": [
-        {
-            "flag_type": "unsupported_fact",
-            "severity": "warning",
-            "affected_field": "extracted_facts[2]",
-            "description": "The claim that the general notice was 'displayed at ward offices' does not appear in the Reply text. The Reply mentions newspaper publication only; the ward office display is an assertion without documentary support in the submission."
-        }
-    ],
-    "citation_audit": [
-        {"citation": "Delhi Municipal Corporation Act, 1957, Section 116", "found_in_page_text": True, "exact_quote": "…Section 116 of the DMC Act does not require individual notice for a survey-based mass re-assessment…"},
-        {"citation": "Delhi Municipal Corporation Act, 1957, Section 123", "found_in_page_text": True, "exact_quote": "…the Petitioner has a full statutory remedy under Section 123 to object to the revised assessment…"},
-        {"citation": "Property Tax Revision Policy, GNCTD, 2023", "found_in_page_text": True, "exact_quote": "…in accordance with the Property Tax Revision Policy notified by GNCTD in 2023…"},
-        {"citation": "Municipal Corporation of Delhi v. Birla Cotton Spinning, (1968) 3 SCR 251", "found_in_page_text": True, "exact_quote": "…as upheld by the Supreme Court in MCD v. Birla Cotton Spinning, (1968) 3 SCR 251…"},
-        {"citation": "Article 226, Constitution of India", "found_in_page_text": True, "exact_quote": "…the writ petition under Article 226 is not maintainable when an efficacious alternative remedy is available…"}
-    ],
-    "internal_contradictions": []
-}
-
-# ---------------------------------------------------------------------------
-# Stage 3 — Adversarial Matrix
-# ---------------------------------------------------------------------------
-
-_SAMPLE_MATRIX = {
-    "undisputed_background": [
-        "The Petitioner is the registered owner of Plot No. 47-B, Sector 12, Rohini, New Delhi.",
-        "The Municipal Corporation of Delhi is the competent authority for property tax assessment in Delhi.",
-        "A demand notice dated 7 June 2024 was issued to the Petitioner revising the ARV to ₹4,80,000 per annum.",
-        "The previous assessed ARV for the same property was ₹1,20,000 per annum.",
-        "The Petitioner did not receive an individualised notice prior to re-assessment.",
-        "Section 123 of the DMC Act, 1957 provides an objection mechanism within 30 days of a demand notice."
-    ],
-    "framed_issues": [
-        {
-            "issue_id": "I-1",
-            "neutral_issue_statement": "Whether the re-assessment of ARV required individual notice to the Petitioner under Section 116 of the DMC Act, 1957, or whether a general public notice satisfied the statutory requirement.",
-            "petitioner_stance": {
-                "arguments": [
-                    "Section 116 mandates individual notice before any revision of ARV.",
-                    "General newspaper publication cannot substitute service of notice on the affected owner.",
-                    "Natural justice requires a personal opportunity to contest the basis of re-assessment."
-                ],
-                "supporting_citations": ["DMC Act, 1957, Section 116", "Maneka Gandhi v. Union of India, AIR 1978 SC 597", "Chhotu Ram v. MCD, (2001) 95 DLT 384 (unverified)"]
-            },
-            "respondent_stance": {
-                "arguments": [
-                    "A general public notice of the city-wide survey was published in two newspapers.",
-                    "Section 116 does not specify that individual notice is mandatory for a survey-based mass re-assessment.",
-                    "The statutory right to object under Section 123 ensures procedural fairness after the demand."
-                ],
-                "supporting_citations": ["DMC Act, 1957, Section 116", "Municipal Corporation of Delhi v. Birla Cotton Spinning, (1968) 3 SCR 251"]
-            }
-        },
-        {
-            "issue_id": "I-2",
-            "neutral_issue_statement": "Whether the four-fold increase in ARV — from ₹1,20,000 to ₹4,80,000 — is arbitrary or is justified by the Unit Area Method under the Property Tax Revision Policy 2023.",
-            "petitioner_stance": {
-                "arguments": [
-                    "No physical change in the property or its use occurred between 2023 and 2024.",
-                    "A 400% increase without change in use or structure is disproportionate and arbitrary.",
-                    "The circle-rate basis applied to ARV conflates market value with rental value, which is impermissible."
-                ],
-                "supporting_citations": ["DMC Act, 1957, Section 116"]
-            },
-            "respondent_stance": {
-                "arguments": [
-                    "The Unit Area Method is a recognised and judicially approved methodology.",
-                    "Sector 12, Rohini's circle rates have risen substantially reflecting actual market values.",
-                    "The revised ARV is uniformly applied across all Category B properties in the area."
-                ],
-                "supporting_citations": ["Property Tax Revision Policy, GNCTD, 2023"]
-            }
-        },
-        {
-            "issue_id": "I-3",
-            "neutral_issue_statement": "Whether the writ petition is maintainable given the existence of an alternative statutory remedy under Section 123 of the DMC Act, 1957.",
-            "petitioner_stance": {
-                "arguments": [
-                    "Where fundamental procedural rights are violated, writ jurisdiction is not ousted by an alternative remedy.",
-                    "The objection mechanism cannot cure the initial illegality of re-assessment without notice."
-                ],
-                "supporting_citations": ["Article 226, Constitution of India", "Maneka Gandhi v. Union of India, AIR 1978 SC 597"]
-            },
-            "respondent_stance": {
-                "arguments": [
-                    "The Section 123 remedy is efficacious, statutory, and specifically designed for this dispute.",
-                    "High Courts ordinarily do not exercise writ jurisdiction where an adequate alternative remedy exists.",
-                    "The Petitioner has not even exhausted the available remedy before approaching this Court."
-                ],
-                "supporting_citations": ["DMC Act, 1957, Section 123", "Article 226, Constitution of India"]
-            }
-        }
-    ],
-    "human_review_status": "approved"
-}
-
-# ---------------------------------------------------------------------------
-# Stage 4 — Sifted Matrix (AdversarialMatrix + ProceduralAnalysis)
-# ---------------------------------------------------------------------------
-
-_SAMPLE_SIFTED_MATRIX = {
-    "adversarial_matrix": _SAMPLE_MATRIX,
-    "procedural_analysis": {
-        "jurisdiction_finding": "maintainable",
-        "jurisdiction_reasoning": "The High Court of Delhi has jurisdiction under Article 226 of the Constitution to entertain a writ petition challenging a demand notice issued by a statutory authority (MCD) exercising public law powers. Subject-matter jurisdiction is clearly established.",
-        "limitation_finding": "within_time",
-        "limitation_reasoning": "The demand notice is dated 7 June 2024. The writ petition appears to have been filed within weeks of the notice. No limitation bar is apparent. The cause of action is continuing so long as the demand subsists.",
-        "standing_finding": "established",
-        "standing_reasoning": "The Petitioner is the registered owner of the assessed property and is the direct recipient of the impugned demand notice. Locus standi is unambiguously established.",
-        "issue_flags": [
-            {
-                "issue_id": "I-3",
-                "procedural_bar": "none",
-                "recommendation": "proceed",
-                "severity": "advisory",
-                "reasoning": "Although the Respondent raises an alternative remedy under Section 123, this does not constitute a jurisdictional bar — it is a discretionary consideration for the court. The issue is properly framed and should proceed to substantive adjudication. The advisory is to note that the court may direct exhaustion of the alternative remedy rather than adjudicating the merits."
-            }
-        ],
-        "issues_to_proceed": ["I-1", "I-2", "I-3"],
-        "issues_flagged": []
-    }
-}
-
-# ---------------------------------------------------------------------------
-# Stage 5 — Stress-Tested Matrix (SiftedMatrix + StressTestedMatrix)
-# ---------------------------------------------------------------------------
-
-_SAMPLE_STRESS_TESTED_MATRIX = {
-    "sifted_matrix": _SAMPLE_SIFTED_MATRIX,
-    "stress_tested_matrix": {
-        "stress_tests": [
-            {
-                "issue_id": "I-1",
-                "petitioner_vulnerability": {
-                    "strongest_counter": "Section 116 of the DMC Act was enacted in a pre-digital era when individual notices were the only practicable means of communication. The court may read the statute purposively and hold that a publicised city-wide survey with wide newspaper coverage, followed by a statutory objection window under Section 123, satisfies the spirit of the notice requirement — particularly when the Petitioner had constructive knowledge via public notification.",
-                    "weakness_type": "citation_stretch",
-                    "severity": "medium",
-                    "suggested_reframe": "Reframe to emphasise that 'shall be served' is mandatory language that cannot be read down regardless of administrative convenience — the word 'served' has a specific legal meaning distinct from 'published'."
-                },
-                "respondent_vulnerability": {
-                    "strongest_counter": "The Respondent's reliance on Birla Cotton Spinning (1968) is misplaced — that case concerned rate fixation applicable to a class of properties, not the individual re-assessment of a specific property. The factual matrix is distinguishable, and using a 56-year-old precedent on class-wide rate-fixing to justify individual assessments without notice is a significant stretch.",
-                    "weakness_type": "citation_stretch",
-                    "severity": "high",
-                    "suggested_reframe": None
-                },
-                "balance_assessment": "petitioner_stronger"
-            },
-            {
-                "issue_id": "I-2",
-                "petitioner_vulnerability": {
-                    "strongest_counter": "The Petitioner has not filed any valuation report or independent evidence to show that ₹4,80,000 ARV is disproportionate to market realities in Sector 12, Rohini in 2024. Without expert evidence on actual rental values, the arbitrariness argument is bare assertion. Courts are reluctant to substitute their judgment for that of specialised valuation authorities without such material.",
-                    "weakness_type": "factual_gap",
-                    "severity": "high",
-                    "suggested_reframe": "If merits are to be argued, the Petitioner should file an independent valuation report as part of the review proceedings directed by the court."
-                },
-                "respondent_vulnerability": {
-                    "strongest_counter": "The Respondent has not placed on record the actual circle rate notification or the UAM computation sheet for Plot No. 47-B showing how the ₹4,80,000 figure was arrived at. In the absence of the calculation methodology, the court cannot verify whether the UAM was correctly applied — making the 'uniformly applied' claim unverifiable.",
-                    "weakness_type": "factual_gap",
-                    "severity": "medium",
-                    "suggested_reframe": None
-                },
-                "balance_assessment": "balanced"
-            },
-            {
-                "issue_id": "I-3",
-                "petitioner_vulnerability": {
-                    "strongest_counter": "The Supreme Court in Whirlpool Corporation v. Registrar of Trade Marks (1998) held that a writ petition is ordinarily not maintainable where an efficacious alternative remedy exists — and this principle is well-entrenched in tax matters. The Petitioner has not exhausted Section 123 at all, and the High Court may non-suit the petition on this ground alone before examining the merits.",
-                    "weakness_type": "logical_leap",
-                    "severity": "medium",
-                    "suggested_reframe": "Strengthen by citing cases where courts exercised writ jurisdiction despite Section 123, specifically in natural justice violation scenarios."
-                },
-                "respondent_vulnerability": {
-                    "strongest_counter": "The Respondent's position that the writ is not maintainable is undermined by the Petitioner's core complaint — that the very assessment process lacked the procedural step (individual notice) that would have generated the material for the Section 123 objection. It is circular to say 'go object under Section 123' when the objection right was triggered by a defective process.",
-                    "weakness_type": "logical_leap",
-                    "severity": "high",
-                    "suggested_reframe": None
-                },
-                "balance_assessment": "petitioner_stronger"
-            }
-        ],
-        "strongest_issues_for_petitioner": ["I-1", "I-3"],
-        "strongest_issues_for_respondent": [],
-        "most_contested_issues": ["I-2"],
-        "reviewer_note": "The Petitioner has a strong case on Issues I-1 and I-3. The court is likely to find the notice issue decisive and may not reach the merits of I-2 at all. Key item to verify: confirm the exact text of Section 116 DMC Act — particularly whether the word 'served' appears — as this is the linchpin of I-1. The Chhotu Ram citation (I-1 petitioner stance) was flagged as unverified by the Verifier Agent; consider independently confirming the citation before the matter is listed."
-    }
-}
-
-# ---------------------------------------------------------------------------
-# Stage 6 — Draft Court Order (Judge output)
-# ---------------------------------------------------------------------------
-
-_SAMPLE_ORDER = {
-    "case_title": "Ramesh Kumar v. Municipal Corporation of Delhi",
-    "background_facts": "The Petitioner, a residential property owner in Rohini, Delhi, challenges a demand notice issued on 7 June 2024 revising his Annual Rental Value from ₹1,20,000 to ₹4,80,000 — a four-fold increase. The revision followed a city-wide re-assessment exercise by the Municipal Corporation under the Property Tax Revision Policy 2023, applying the Unit Area Method. No individual pre-assessment notice was served on the Petitioner. The demand notice itself stated that objections could be filed under Section 123 of the DMC Act within 30 days.",
-    "reasoned_decisions": [
-        {
-            "issue_id": "I-1",
-            "issue_statement": "Whether individual notice was required before revision of ARV under Section 116 of the DMC Act, 1957.",
-            "rule": "Section 116 of the Delhi Municipal Corporation Act, 1957 requires that before any revision of the annual value of a property, the owner shall be served with a notice specifying the proposed revised value and afforded an opportunity to file objections. The Supreme Court in Maneka Gandhi v. Union of India, AIR 1978 SC 597, held that any procedure that curtails the right to be heard must be struck down as violating Article 21.",
-            "analysis": "The Respondent's reliance on general newspaper publication does not satisfy the individual notice mandate under Section 116. The provision uses the language 'shall be served', indicating a mandatory personal notice. While mass re-assessment exercises may warrant practical adjustments, the statutory language does not permit substitution by general notice. The Petitioner's case is distinguishable from Birla Cotton Spinning (1968), where the Court dealt with rate fixation applicable to a class, not individual re-assessment of a specific property. The absence of individual notice before a 400% increase in assessment deprived the Petitioner of meaningful participation in the process.",
-            "conclusion": "Issue I-1 decided in favour of the Petitioner. The re-assessment conducted without individual notice to the Petitioner is procedurally defective."
-        },
-        {
-            "issue_id": "I-2",
-            "issue_statement": "Whether the four-fold increase in ARV from ₹1,20,000 to ₹4,80,000 is arbitrary.",
-            "rule": "The Unit Area Method of property tax assessment is a permissible methodology approved by courts when applied uniformly and based on rational classification. However, assessments must not be arbitrary or disproportionate. Article 14 of the Constitution prohibits arbitrary state action.",
-            "analysis": "The Unit Area Method and the circle-rate-linked ARV revision are not per se impermissible. However, since Issue I-1 has been decided in favour of the Petitioner on grounds of procedural defect, it would be premature to adjudicate on the quantum of the revised ARV without first directing the Respondent to reassess after proper notice and hearing. The Petitioner will have a full opportunity to contest the methodology and quantum in the fresh assessment proceeding.",
-            "conclusion": "Issue I-2 — not adjudicated on merits at this stage. The question of ARV quantum is remitted for fresh consideration by the Respondent after affording proper notice and hearing."
-        },
-        {
-            "issue_id": "I-3",
-            "issue_statement": "Whether the writ petition is maintainable given the alternative remedy under Section 123 of the DMC Act.",
-            "rule": "It is settled law that an alternative statutory remedy does not automatically oust writ jurisdiction under Article 226. Where there is a violation of a fundamental right, breach of natural justice, or the alternative remedy is inadequate, the High Court may entertain a writ petition.",
-            "analysis": "The Petitioner's grievance is not merely about the quantum of tax but about the absence of any pre-assessment notice — a fundamental procedural requirement. The Section 123 objection mechanism operates post-demand and cannot cure the initial procedural defect of having assessed the property without notice. Since the complaint goes to the root of the assessment procedure, this Court's writ jurisdiction is properly invoked and the alternative remedy is not an adequate substitute.",
-            "conclusion": "Issue I-3 decided in favour of the Petitioner. The writ petition is maintainable."
-        }
-    ],
-    "final_order": "In view of the foregoing, the demand notice dated 7 June 2024 issued by the Municipal Corporation of Delhi is quashed. The Respondent is directed to (i) serve a fresh individual notice on the Petitioner specifying the proposed revised Annual Rental Value within four weeks from the date of this order; (ii) afford the Petitioner an opportunity to file objections and be personally heard within six weeks thereafter; and (iii) pass a reasoned order on the ARV revision within four weeks of such hearing. The enhanced tax demand shall remain stayed pending completion of the fresh assessment process. The petition is allowed in the above terms. Costs of ₹10,000 are imposed on the Respondent, payable to the Petitioner within four weeks."
-}
-
-# ---------------------------------------------------------------------------
-# Stage 7 — Formal Court Order (Drafting Agent output)
-# ---------------------------------------------------------------------------
-
-_SAMPLE_FORMAL_ORDER = {
-    "jurisdiction_style": "indian_high_court",
-    "cause_title": "IN THE HIGH COURT OF DELHI AT NEW DELHI\n\nW.P.(C) No. ___ of 2024",
-    "coram": "HON'BLE MR. JUSTICE A.K. SHARMA",
-    "date": "22nd March, 2026",
-    "petitioner_counsel": "Mr. Vikram Anand, Advocate",
-    "respondent_counsel": "Ms. Priya Nair, Standing Counsel for MCD",
-    "body": (
-        "Mr. Vikram Anand, Advocate for the Petitioner.\n"
-        "Ms. Priya Nair, Standing Counsel for the Municipal Corporation of Delhi.\n\n"
-        "This writ petition under Article 226 of the Constitution of India has been filed by the Petitioner, "
-        "Shri Ramesh Kumar, challenging the demand notice dated 7th June, 2024 issued by the Municipal Corporation "
-        "of Delhi ('MCD'/'Respondent') revising the Annual Rental Value ('ARV') of his property bearing Plot No. 47-B, "
-        "Sector 12, Rohini, New Delhi from ₹1,20,000 per annum to ₹4,80,000 per annum — a four-fold increase — "
-        "and raising a consequent property tax demand of ₹57,600.\n\n"
-        "The Petitioner is the registered owner of the said property by virtue of a Sale Deed dated 14th March, 2018. "
-        "The property is a single-storey residential structure admeasuring 120 sq. yards with no commercial activity. "
-        "The Petitioner has been a regular taxpayer and paid all dues from 2018 to 2023 without default at the previously "
-        "assessed ARV of ₹1,20,000 per annum. The Respondent, pursuant to the Property Tax Revision Policy 2023 of the "
-        "Government of NCT of Delhi, conducted a city-wide re-assessment exercise applying the Unit Area Method ('UAM') "
-        "and revised the ARV of the Petitioner's property without serving any individual notice upon him.\n\n"
-        "Three issues fall for consideration. First, whether the re-assessment of ARV required individual notice to the "
-        "Petitioner under Section 116 of the Delhi Municipal Corporation Act, 1957 ('DMC Act'). Second, whether the "
-        "four-fold increase in ARV is arbitrary and disproportionate. Third, whether this writ petition is maintainable "
-        "in view of the alternative remedy available under Section 123 of the DMC Act.\n\n"
-        "On Issue No. I: Section 116 of the DMC Act employs the expression 'shall be served', which is mandatory language "
-        "connoting individual personal service. The Respondent's contention that a general public notice published in two "
-        "newspapers satisfies this statutory requirement is untenable. General publication cannot substitute service upon "
-        "the affected property owner. Reliance placed by the Respondent on Municipal Corporation of Delhi v. Birla Cotton "
-        "Spinning, (1968) 3 SCR 251 is misplaced, as that case dealt with city-wide rate fixation affecting a class of "
-        "properties — a fundamentally different exercise from the individual re-assessment of a specific property. "
-        "The principles of natural justice, as expounded by the Supreme Court in Maneka Gandhi v. Union of India, "
-        "AIR 1978 SC 597, reinforce the requirement of an opportunity to be heard before adverse civil consequences "
-        "are imposed. The re-assessment conducted without individual notice is accordingly procedurally defective.\n\n"
-        "On Issue No. II: The Unit Area Method is not, in principle, impermissible. However, since Issue No. I is decided "
-        "in favour of the Petitioner on procedural grounds, it would be premature to adjudicate the quantum of the revised "
-        "ARV at this stage. The Petitioner shall have full opportunity to contest the methodology, computation, and "
-        "proportionality of the revised ARV in the fresh assessment proceedings directed herein below.\n\n"
-        "On Issue No. III: The availability of an alternative remedy under Section 123 of the DMC Act does not oust the "
-        "writ jurisdiction of this Court under Article 226 of the Constitution where, as here, the very initiation of the "
-        "assessment process suffered from a fundamental procedural defect. The objection mechanism under Section 123 "
-        "operates post-assessment and cannot retroactively cure the illegality of having assessed the property without "
-        "affording the owner any pre-assessment opportunity. The writ petition is maintainable."
-    ),
-    "operative_portion": (
-        "In view of the above, this Court passes the following order:\n\n"
-        "1. The demand notice dated 7th June, 2024 issued by the Municipal Corporation of Delhi revising the Annual "
-        "Rental Value of Plot No. 47-B, Sector 12, Rohini, New Delhi to ₹4,80,000 per annum is hereby quashed.\n\n"
-        "2. The Respondent is directed to serve a fresh individual notice upon the Petitioner specifying the proposed "
-        "revised Annual Rental Value within four weeks from the date of this order.\n\n"
-        "3. The Petitioner shall be afforded an opportunity to file objections and be personally heard within six weeks "
-        "of receipt of the said notice.\n\n"
-        "4. The Respondent shall pass a reasoned order on the ARV revision within four weeks of the hearing.\n\n"
-        "5. The property tax demand raised pursuant to the quashed notice shall remain stayed pending completion of the "
-        "fresh assessment process.\n\n"
-        "6. The writ petition is allowed in the above terms. Costs of ₹10,000 are imposed upon the Respondent, payable "
-        "to the Petitioner within four weeks from the date of this order."
-    ),
-    "signature_block": "Sd/-\n(A.K. SHARMA)\nJUDGE\nHIGH COURT OF DELHI"
-}
-
-
-import json as _json
-
-@app.route('/api/cases/sample', methods=['POST'])
-def create_sample_case():
-    """Seed a complete demo case (all 7 stages done) for UI exploration."""
-    case = db.create_case("Ramesh Kumar v. Municipal Corporation of Delhi", "gpt-4o-2024-11-20")
-    case_id = case['id']
-
-    # Stage 1 — Clerk
-    pet_cd = db.add_case_document(case_id, None, "Petitioner", "Petition")
-    res_cd = db.add_case_document(case_id, None, "Respondent", "Reply")
-    db.save_clerk_output(pet_cd['id'], _json.dumps(_SAMPLE_CLERK_PETITIONER))
-    db.save_clerk_output(res_cd['id'], _json.dumps(_SAMPLE_CLERK_RESPONDENT))
-    db.update_case_status(case_id, "clerk_done")
-
-    # Stage 2 — Verifier
-    db.save_verifier_output(pet_cd['id'], _json.dumps(_SAMPLE_VERIFIER_PETITIONER))
-    db.save_verifier_output(res_cd['id'], _json.dumps(_SAMPLE_VERIFIER_RESPONDENT))
-    db.update_case_status(case_id, "verifier_done")
-
-    # Stage 3 — Registrar (AdversarialMatrix)
-    db.save_adversarial_matrix(case_id, _json.dumps(_SAMPLE_MATRIX))
-    db.update_case_status(case_id, "registrar_done")
-
-    # Stage 4 — Procedural (SiftedMatrix)
-    db.save_sifted_matrix(case_id, _json.dumps(_SAMPLE_SIFTED_MATRIX))
-    db.update_case_status(case_id, "procedural_done")
-
-    # Stage 5 — Devil's Advocate (StressTestedMatrix) → triggers review_pending
-    db.save_stress_tested_matrix(case_id, _json.dumps(_SAMPLE_STRESS_TESTED_MATRIX))
-    db.update_case_status(case_id, "review_pending")
-
-    # Human review gate — approve
-    with db.get_db() as conn:
-        conn.execute(
-            "UPDATE case_results SET human_review_status = 'approved' WHERE case_id = ?",
-            (case_id,)
-        )
-    db.update_case_status(case_id, "review_approved")
-
-    # Stage 6 — Judge (DraftCourtOrder)
-    db.save_draft_court_order(case_id, _json.dumps(_SAMPLE_ORDER))
-    db.update_case_status(case_id, "judge_done")
-
-    # Stage 7 — Drafter (FormalCourtOrder)
-    db.save_formal_court_order(case_id, _json.dumps(_SAMPLE_FORMAL_ORDER))
-    db.update_case_status(case_id, "complete")
-
-    return jsonify(db.get_case(case_id)), 201
-
-
-# ---------------------------------------------------------------------------
-# IBC Resolution Plan Verification — Insolvency Matters
-# ---------------------------------------------------------------------------
-
-@app.route('/api/insolvency/matters', methods=['GET'])
-def list_insolvency_matters():
-    matters = db.list_insolvency_matters()
-    return jsonify({'matters': matters})
-
-
-@app.route('/api/insolvency/matters', methods=['POST'])
-def create_insolvency_matter():
-    data = request.get_json(force=True)
-    corporate_debtor = (data.get('corporate_debtor_name') or '').strip()
-    if not corporate_debtor:
-        return jsonify({'error': 'corporate_debtor_name is required'}), 400
-    matter_id = db.create_insolvency_matter(
-        corporate_debtor_name=corporate_debtor,
-        resolution_applicant_name=(data.get('resolution_applicant_name') or '').strip() or None,
-        rp_name=(data.get('rp_name') or '').strip() or None,
-        insolvency_type=data.get('insolvency_type', 'cirp'),
-        model=data.get('model', 'anthropic/claude-sonnet-4-6'),
-    )
-    matter = db.get_insolvency_matter(matter_id)
-    return jsonify({'matter': matter}), 201
-
-
-@app.route('/api/insolvency/matters/<int:matter_id>', methods=['GET'])
-def get_insolvency_matter(matter_id):
-    data = db.get_matter_with_documents_and_claims(matter_id)
-    if not data:
-        return jsonify({'error': 'Not found'}), 404
-    return jsonify(data)
-
-
-@app.route('/api/insolvency/matters/<int:matter_id>', methods=['DELETE'])
-def delete_insolvency_matter(matter_id):
-    db.archive_insolvency_matter(matter_id)
-    return jsonify({'ok': True})
-
-
-@app.route('/api/insolvency/matters/<int:matter_id>/restore', methods=['POST'])
-def restore_insolvency_matter(matter_id):
-    db.restore_insolvency_matter(matter_id)
-    return jsonify({'ok': True})
-
-
-@app.route('/api/insolvency/matters/<int:matter_id>/purge', methods=['DELETE'])
-def purge_insolvency_matter(matter_id):
-    db.purge_insolvency_matter(matter_id)
-    return jsonify({'ok': True})
-
-
-@app.route('/api/insolvency/matters/<int:matter_id>/reset', methods=['POST'])
-def reset_insolvency_matter(matter_id):
-    matter = db.get_insolvency_matter(matter_id)
-    if not matter:
-        return jsonify({'error': 'Matter not found'}), 404
-    if matter['status'] != 'error':
-        return jsonify({'error': f"Only error matters can be reset (current: '{matter['status']}')"}), 409
-    db.update_matter_status(matter_id, 'pending', None)
-    return jsonify({'ok': True, 'status': 'pending'})
-
-
-@app.route('/api/insolvency/matters/<int:matter_id>/documents', methods=['POST'])
-def attach_matter_document(matter_id):
-    data = request.get_json(force=True)
-    doc_id = data.get('doc_id')
-    doc_type = data.get('doc_type') or data.get('document_type')
-    if not doc_id or not doc_type:
-        return jsonify({'error': 'doc_id and doc_type required'}), 400
-    link_id = db.attach_matter_document(matter_id, doc_id, doc_type)
-    return jsonify({'id': link_id}), 201
-
-
-@app.route('/api/insolvency/matters/<int:matter_id>/documents/<int:link_id>', methods=['DELETE'])
-def remove_matter_document(matter_id, link_id):
-    with db.get_db() as conn:
-        conn.execute("DELETE FROM matter_documents WHERE id = ? AND matter_id = ?", (link_id, matter_id))
-    return jsonify({'ok': True})
-
-
-@app.route('/api/insolvency/matters/<int:matter_id>/creditor_claims', methods=['GET'])
-def list_creditor_claims(matter_id):
-    claims = db.get_creditor_claims(matter_id)
-    return jsonify({'claims': claims})
-
-
-@app.route('/api/insolvency/matters/<int:matter_id>/creditor_claims', methods=['POST'])
-def add_creditor_claim(matter_id):
-    data = request.get_json(force=True)
-    claim_id = db.add_creditor_claim(
-        matter_id=matter_id,
-        creditor_name=data.get('creditor_name', ''),
-        creditor_class=data.get('creditor_class', ''),
-        claim_amount=data.get('claim_amount'),
-        admitted_amount=data.get('admitted_claim') or data.get('admitted_amount'),
-        is_secured=bool(data.get('is_secured', False)),
-        security_value=data.get('security_value'),
-    )
-    return jsonify({'id': claim_id}), 201
-
-
-@app.route('/api/insolvency/matters/<int:matter_id>/creditor_claims/<int:claim_id>', methods=['DELETE'])
-def delete_creditor_claim(matter_id, claim_id):
-    db.delete_creditor_claim(claim_id)
-    return jsonify({'ok': True})
-
-
-@app.route('/api/insolvency/matters/<int:matter_id>/creditor_claims/clear', methods=['POST'])
-def clear_creditor_claims(matter_id):
-    db.clear_creditor_claims(matter_id)
-    return jsonify({'ok': True})
-
-
-@app.route('/api/insolvency/matters/<int:matter_id>/report', methods=['GET'])
-def get_insolvency_report(matter_id):
-    data = db.get_matter_with_documents_and_claims(matter_id)
-    if not data:
-        return jsonify({'error': 'Not found'}), 404
-    return jsonify(data)
-
-
-def _run_ib_stage_bg(stage_fn, matter_id, stage_name):
-    """Generic background runner for IBC pipeline stages."""
-    try:
-        stage_fn(matter_id)
+        import yaml
+        path = Path(__file__).parent / 'pageindex' / 'domain.yaml'
+        with open(path) as f:
+            cfg = yaml.safe_load(f)
+        return jsonify(cfg)
+    except FileNotFoundError:
+        return jsonify({'app': {'name': 'PageIndex', 'tagline': ''}, 'workspace': {
+            'label_singular': 'Workspace', 'label_plural': 'Workspaces',
+            'create_label': 'New Workspace', 'card_fields': []},
+            'document_roles': [{'id': 'document', 'label': 'Documents', 'max': None}],
+            'analysis_passes': [], 'node_fields': [],
+            'pipeline': {'enabled': False, 'stages': []}})
     except Exception as e:
-        _push_log('error', f'[ib_pipeline] {stage_name} matter:{matter_id} failed: {e}')
-        db.update_matter_status(matter_id, 'error', str(e))
+        return jsonify({'error': str(e)}), 500
 
 
-@app.route('/api/insolvency/matters/<int:matter_id>/run/intake', methods=['POST'])
-def run_intake_stage(matter_id):
-    from pageindex.ib_pipeline import run_ib_stage_document_intake
-    threading.Thread(
-        target=_run_ib_stage_bg,
-        args=(run_ib_stage_document_intake, matter_id, 'intake'),
-        daemon=True,
-    ).start()
-    return jsonify({'ok': True, 'status': 'intake_running'})
+# ---------------------------------------------------------------------------
+# Workspace API
+# ---------------------------------------------------------------------------
+
+@app.route('/api/workspaces', methods=['GET'])
+def list_workspaces():
+    return jsonify(db.get_workspaces())
 
 
-@app.route('/api/insolvency/matters/<int:matter_id>/run/eligibility', methods=['POST'])
-def run_eligibility_stage(matter_id):
-    from pageindex.ib_pipeline import run_ib_stage_eligibility
-    threading.Thread(
-        target=_run_ib_stage_bg,
-        args=(run_ib_stage_eligibility, matter_id, 'eligibility'),
-        daemon=True,
-    ).start()
-    return jsonify({'ok': True, 'status': 'eligibility_running'})
+@app.route('/api/workspaces', methods=['POST'])
+def create_workspace():
+    data = request.get_json(force=True) or {}
+    name = (data.get('name') or '').strip()
+    if not name:
+        return jsonify({'error': 'name is required'}), 400
+    ws = db.create_workspace(
+        name=name,
+        description=data.get('description', ''),
+        meta=data.get('meta', {})
+    )
+    return jsonify(ws), 201
 
 
-@app.route('/api/insolvency/matters/<int:matter_id>/run/compliance', methods=['POST'])
-def run_compliance_stage(matter_id):
-    from pageindex.ib_pipeline import run_ib_stage_compliance
-    threading.Thread(
-        target=_run_ib_stage_bg,
-        args=(run_ib_stage_compliance, matter_id, 'compliance'),
-        daemon=True,
-    ).start()
-    return jsonify({'ok': True, 'status': 'compliance_running'})
+@app.route('/api/workspaces/<int:ws_id>', methods=['GET'])
+def get_workspace(ws_id):
+    ws = db.get_workspace(ws_id)
+    if not ws:
+        return jsonify({'error': 'not found'}), 404
+    ws['documents'] = db.get_workspace_documents(ws_id)
+    return jsonify(ws)
 
 
-@app.route('/api/insolvency/matters/<int:matter_id>/run/financial', methods=['POST'])
-def run_financial_stage(matter_id):
-    from pageindex.ib_pipeline import run_ib_stage_financial_check
-    threading.Thread(
-        target=_run_ib_stage_bg,
-        args=(run_ib_stage_financial_check, matter_id, 'financial'),
-        daemon=True,
-    ).start()
-    return jsonify({'ok': True, 'status': 'financial_running'})
+@app.route('/api/workspaces/<int:ws_id>', methods=['PATCH'])
+def update_workspace(ws_id):
+    data = request.get_json(force=True) or {}
+    ws = db.update_workspace(ws_id, **data)
+    if not ws:
+        return jsonify({'error': 'not found'}), 404
+    return jsonify(ws)
 
 
-@app.route('/api/insolvency/matters/<int:matter_id>/run/final_report', methods=['POST'])
-def run_final_report_stage(matter_id):
-    from pageindex.ib_pipeline import run_ib_stage_final_report
-    threading.Thread(
-        target=_run_ib_stage_bg,
-        args=(run_ib_stage_final_report, matter_id, 'final_report'),
-        daemon=True,
-    ).start()
-    return jsonify({'ok': True, 'status': 'report_running'})
+@app.route('/api/workspaces/<int:ws_id>', methods=['DELETE'])
+def delete_workspace(ws_id):
+    permanent = request.args.get('permanent', 'false').lower() == 'true'
+    db.delete_workspace(ws_id, permanent=permanent)
+    return jsonify({'ok': True})
+
+
+@app.route('/api/workspaces/<int:ws_id>/documents', methods=['GET'])
+def list_workspace_documents(ws_id):
+    docs = db.get_workspace_documents(ws_id)
+    return jsonify(docs)
+
+
+@app.route('/api/workspaces/<int:ws_id>/documents', methods=['POST'])
+def add_workspace_document(ws_id):
+    data = request.get_json(force=True) or {}
+    doc_id = data.get('doc_id')
+    if not doc_id:
+        return jsonify({'error': 'doc_id is required'}), 400
+    role = data.get('role', 'document')
+    try:
+        link = db.add_document_to_workspace(ws_id, doc_id, role)
+        return jsonify(link), 201
+    except Exception as e:
+        return jsonify({'error': str(e)}), 400
+
+
+@app.route('/api/workspaces/<int:ws_id>/documents/<int:doc_id>', methods=['DELETE'])
+def remove_workspace_document(ws_id, doc_id):
+    db.remove_document_from_workspace(ws_id, doc_id)
+    return jsonify({'ok': True})
 
 
 # ---------------------------------------------------------------------------
@@ -2190,7 +1453,7 @@ def run_final_report_stage(matter_id):
 if __name__ == '__main__':
     _setup_logging()
     db.init_db()
-    _push_log('info', '─' * 48)
+    _push_log('info', '-' * 48)
     _push_log('info', 'PageIndex backend ready — http://localhost:8000')
     _push_log('info', f'Database: {db.DB_PATH}')
     _push_log('info', f'Uploads:  {db.UPLOADS_ROOT}')
@@ -2198,7 +1461,7 @@ if __name__ == '__main__':
     if openai_key:
         _push_log('info', f'OpenAI API key loaded — {"*" * 8}{openai_key[-6:]}')
     else:
-        _push_log('error', 'OPENAI_API_KEY not set — PageIndex LLM calls will fail!')
+        _push_log('warn', 'OPENAI_API_KEY not set — configure in .env or use Ollama')
 
     # Report monitoring configuration
     try:
@@ -2218,5 +1481,5 @@ if __name__ == '__main__':
         pass
 
     _push_log('info', f'Metrics:   GET /api/metrics  |  POST /api/metrics/reset')
-    _push_log('info', '─' * 48)
+    _push_log('info', '-' * 48)
     app.run(host='0.0.0.0', port=8000, debug=False, threaded=True)

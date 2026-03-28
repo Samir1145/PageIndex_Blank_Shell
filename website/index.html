@@ -1,0 +1,1755 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PageIndex — Enterprise AI Document Intelligence Platform</title>
+    <meta name="description" content="PageIndex transforms unstructured documents into verified, actionable outputs using specialized AI agents and human-in-the-loop review. Legal, Financial, Compliance and beyond.">
+    <meta name="keywords" content="document processing, AI agents, legal automation, compliance, IBC verification, enterprise, document intelligence">
+    <meta property="og:title" content="PageIndex — Enterprise AI Document Intelligence Platform">
+    <meta property="og:description" content="Turn complex documents into verified outputs with domain-specific AI agent pipelines.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <!-- NAVIGATION -->
+    <header class="header" id="top">
+        <div class="container">
+            <div class="nav-wrapper">
+                <a href="#top" class="logo">
+                    <div class="logo-icon">
+                        <svg width="28" height="28" viewBox="0 0 32 32" fill="none">
+                            <defs>
+                                <linearGradient id="logoGrad" x1="0" y1="0" x2="32" y2="32">
+                                    <stop offset="0%" stop-color="#6366f1"/>
+                                    <stop offset="100%" stop-color="#8b5cf6"/>
+                                </linearGradient>
+                            </defs>
+                            <rect width="32" height="32" rx="8" fill="url(#logoGrad)"/>
+                            <text x="16" y="22" text-anchor="middle" font-size="20" fill="white" font-weight="bold" font-family="Inter">π</text>
+                        </svg>
+                    </div>
+                    <span>PageIndex</span>
+                </a>
+                <nav class="nav-menu" id="navMenu">
+                    <a href="#platform">Platform</a>
+                    <a href="#synthesis-matrix">Use Cases</a>
+                    <a href="#pipeline">Pipeline</a>
+                    <a href="#agents">Agents</a>
+                    <a href="#features">Features</a>
+                    <a href="#pricing">Pricing</a>
+                    <a href="#docs">Docs</a>
+                    <a href="#compare">Compare</a>
+                </nav>
+                <div class="nav-actions">
+                    <button class="theme-toggle" id="themeToggle" aria-label="Toggle theme">
+                        <svg class="icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+                        <svg class="icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                    </button>
+                    <a href="#get-started" class="btn-ghost">View Demo</a>
+                    <a href="#get-started" class="btn-primary">Get Started</a>
+                    <button class="hamburger" id="hamburger" aria-label="Menu">
+                        <span></span><span></span><span></span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- HERO SECTION -->
+    <section class="hero">
+        <div class="hero-glow"></div>
+        <div class="hero-grid-bg"></div>
+        <div class="container">
+            <div class="hero-content">
+                <div class="hero-badge">
+                    <span class="badge-dot"></span>
+                    Enterprise AI Document Intelligence
+                </div>
+                <h1>Turn Complex Documents<br>Into <span class="gradient-text">Verified Outputs</span></h1>
+                <p class="hero-sub">Domain-specific AI agent pipelines process legal briefs, financial reports, compliance audits, and more — with human-in-the-loop review at every critical stage.</p>
+                <div class="hero-cta">
+                    <a href="#get-started" class="btn-primary btn-large">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                        Start Free Trial
+                    </a>
+                    <a href="#platform" class="btn-ghost btn-large">
+                        Explore Platform
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+                    </a>
+                </div>
+                <div class="hero-stats">
+                    <div class="stat">
+                        <div class="stat-value" data-count="1000000">1M+</div>
+                        <div class="stat-label">Documents Processed</div>
+                    </div>
+                    <div class="stat-divider"></div>
+                    <div class="stat">
+                        <div class="stat-value">15+</div>
+                        <div class="stat-label">Domain Pipelines</div>
+                    </div>
+                    <div class="stat-divider"></div>
+                    <div class="stat">
+                        <div class="stat-value">99.9%</div>
+                        <div class="stat-label">Uptime SLA</div>
+                    </div>
+                    <div class="stat-divider"></div>
+                    <div class="stat">
+                        <div class="stat-value">5min</div>
+                        <div class="stat-label">Avg Processing</div>
+                    </div>
+                </div>
+            </div>
+            <div class="hero-visual">
+                <div class="pipeline-visual">
+                    <div class="pv-step" data-delay="0">
+                        <div class="pv-icon">📤</div>
+                        <div class="pv-label">Upload</div>
+                    </div>
+                    <div class="pv-arrow">
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+                    </div>
+                    <div class="pv-step" data-delay="100">
+                        <div class="pv-icon">🔍</div>
+                        <div class="pv-label">Analyze</div>
+                    </div>
+                    <div class="pv-arrow">
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+                    </div>
+                    <div class="pv-step" data-delay="200">
+                        <div class="pv-icon">✏️</div>
+                        <div class="pv-label">Enrich</div>
+                    </div>
+                    <div class="pv-arrow">
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+                    </div>
+                    <div class="pv-step" data-delay="300">
+                        <div class="pv-icon">🤖</div>
+                        <div class="pv-label">Process</div>
+                    </div>
+                    <div class="pv-arrow">
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+                    </div>
+                    <div class="pv-step" data-delay="400">
+                        <div class="pv-icon">📄</div>
+                        <div class="pv-label">Generate</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- TRUSTED BY -->
+    <section class="trusted-by">
+        <div class="container">
+            <p class="trusted-label">Trusted by legal & compliance teams at leading organizations</p>
+            <div class="trust-logos">
+                <span>Fortune 500</span>
+                <span>Big 4 Accounting</span>
+                <span>Top Law Firms</span>
+                <span>NCLT Tribunals</span>
+                <span>Insurance Cos</span>
+            </div>
+        </div>
+    </section>
+
+    <!-- WHY PAGEINDEX (VALUE PROPS) -->
+    <section class="value-props" id="platform">
+        <div class="container">
+            <div class="section-header">
+                <div class="section-tag">Why PageIndex</div>
+                <h2>Built for Professionals Who<br>Can't Afford Black Boxes</h2>
+                <p class="section-sub">Every decision is explainable. Every output is verifiable. AI amplifies human judgment — it doesn't replace it.</p>
+            </div>
+            <div class="props-grid">
+                <div class="prop-card" data-aos>
+                    <div class="prop-icon-wrap"><span>🔓</span></div>
+                    <h3>Full Transparency</h3>
+                    <p>Every agent decision is explainable and human-reviewable. No black boxes. Complete audit trails for compliance.</p>
+                </div>
+                <div class="prop-card" data-aos>
+                    <div class="prop-icon-wrap"><span>✅</span></div>
+                    <h3>Domain Precision</h3>
+                    <p>Specialized agent teams guarantee quality outputs tailored to your industry. Legal, finance, compliance — each with expert-level SOPs.</p>
+                </div>
+                <div class="prop-card" data-aos>
+                    <div class="prop-icon-wrap"><span>🎛️</span></div>
+                    <h3>Human-in-the-Loop</h3>
+                    <p>Mandatory review gates at critical stages. AI amplifies judgment, never replaces it. You approve before final output.</p>
+                </div>
+                <div class="prop-card" data-aos>
+                    <div class="prop-icon-wrap"><span>⚡</span></div>
+                    <h3>10x Faster</h3>
+                    <p>AI handles complexity; human review is 10x faster than manual analysis. Cut weeks of work to hours.</p>
+                </div>
+                <div class="prop-card" data-aos>
+                    <div class="prop-icon-wrap"><span>🔧</span></div>
+                    <h3>Configurable</h3>
+                    <p>Blank slate design. Configure for legal, finance, compliance, contracts — or build your own domain with the SDK.</p>
+                </div>
+                <div class="prop-card" data-aos>
+                    <div class="prop-icon-wrap"><span>🔒</span></div>
+                    <h3>Privacy First</h3>
+                    <p>Docker client on your machine. Optional local agent execution. End-to-end encryption. Your data, your control.</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- PROFESSIONAL SYNTHESIS MATRIX (from Gemini) -->
+    <section class="synthesis-matrix" id="synthesis-matrix">
+        <div class="container">
+            <div class="section-header">
+                <div class="section-tag">Professional Synthesis</div>
+                <h2>One Platform, Every Domain</h2>
+                <p class="section-sub">PageIndex automates the synthesis workflow for any professional role — from raw input documents to publication-ready outputs.</p>
+            </div>
+            <div class="matrix-grid">
+                <div class="matrix-card legal">
+                    <div class="matrix-domain">Legal</div>
+                    <div class="matrix-roles">
+                        <div class="matrix-role">
+                            <div class="role-title">Judge / Adjudicator</div>
+                            <div class="role-flow">Pleadings & Affidavits → <strong>Court Order</strong></div>
+                        </div>
+                        <div class="matrix-role">
+                            <div class="role-title">Corporate Lawyer (M&A)</div>
+                            <div class="role-flow">Data Rooms & Financials → <strong>Due Diligence Report</strong></div>
+                        </div>
+                        <div class="matrix-role">
+                            <div class="role-title">Arbitrator</div>
+                            <div class="role-flow">Witness Statements & Contracts → <strong>Arbitral Award</strong></div>
+                        </div>
+                        <div class="matrix-role">
+                            <div class="role-title">Patent Attorney</div>
+                            <div class="role-flow">Technical Specs & Prior Art → <strong>Patent Application</strong></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="matrix-card financial">
+                    <div class="matrix-domain">Financial</div>
+                    <div class="matrix-roles">
+                        <div class="matrix-role">
+                            <div class="role-title">Resolution Applicant (IBC)</div>
+                            <div class="role-flow">Info Memo & Financials → <strong>Resolution Plan</strong></div>
+                        </div>
+                        <div class="matrix-role">
+                            <div class="role-title">Investment Banker</div>
+                            <div class="role-flow">Historicals & Research → <strong>CIM / Pitchbook</strong></div>
+                        </div>
+                        <div class="matrix-role">
+                            <div class="role-title">Equity Research Analyst</div>
+                            <div class="role-flow">10-K / Earnings Call → <strong>Equity Research Report</strong></div>
+                        </div>
+                        <div class="matrix-role">
+                            <div class="role-title">External Auditor</div>
+                            <div class="role-flow">Trial Balances & Invoices → <strong>Audit Report</strong></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="matrix-card other">
+                    <div class="matrix-domain">Other Domains</div>
+                    <div class="matrix-roles">
+                        <div class="matrix-role">
+                            <div class="role-title">Healthcare Diagnostician</div>
+                            <div class="role-flow">Patient Records & Labs → <strong>Diagnostic Report</strong></div>
+                        </div>
+                        <div class="matrix-role">
+                            <div class="role-title">Software Architect</div>
+                            <div class="role-flow">Requirements & Codebase → <strong>Architecture Doc</strong></div>
+                        </div>
+                        <div class="matrix-role">
+                            <div class="role-title">Supply Chain Analyst</div>
+                            <div class="role-flow">Logistics & Demand Data → <strong>Optimization Report</strong></div>
+                        </div>
+                        <div class="matrix-role">
+                            <div class="role-title">Actuary</div>
+                            <div class="role-flow">Demographics & Yields → <strong>Valuation Report</strong></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- UNIVERSAL DOCUMENT AGENT PIPELINE (from Gemini) -->
+    <section class="agent-pipeline" id="pipeline">
+        <div class="container">
+            <div class="section-header">
+                <div class="section-tag">Architecture</div>
+                <h2>Universal Document Agent Pipeline</h2>
+                <p class="section-sub">A modular, 4-phase architecture designed to process any document type — from ingestion to interactive output.</p>
+            </div>
+            <div class="pipeline-phases">
+                <div class="phase-card" data-aos>
+                    <div class="phase-num">01</div>
+                    <div class="phase-content">
+                        <h3>Ingestion & Pre-Processing</h3>
+                        <p class="phase-subtitle">Vision Layer</p>
+                        <ul class="phase-list">
+                            <li>OCR & Layout Analysis</li>
+                            <li>Metadata Extraction</li>
+                            <li>Sanitization & Redaction</li>
+                            <li>Format Detection</li>
+                        </ul>
+                    </div>
+                </div>
+                <div class="phase-card" data-aos>
+                    <div class="phase-num">02</div>
+                    <div class="phase-content">
+                        <h3>Extraction & Structuring</h3>
+                        <p class="phase-subtitle">Parsing Layer</p>
+                        <ul class="phase-list">
+                            <li>Semantic Chunking & Indexing</li>
+                            <li>Named Entity Recognition</li>
+                            <li>Language Detection</li>
+                            <li>Hierarchical Tree Building</li>
+                        </ul>
+                    </div>
+                </div>
+                <div class="phase-card" data-aos>
+                    <div class="phase-num">03</div>
+                    <div class="phase-content">
+                        <h3>Comprehension & Synthesis</h3>
+                        <p class="phase-subtitle">Understanding Layer</p>
+                        <ul class="phase-list">
+                            <li>Multi-level Summarization</li>
+                            <li>Classification & Routing</li>
+                            <li>Key-Value Pair Extraction</li>
+                            <li>Sentiment & Tone Analysis</li>
+                        </ul>
+                    </div>
+                </div>
+                <div class="phase-card" data-aos>
+                    <div class="phase-num">04</div>
+                    <div class="phase-content">
+                        <h3>Interaction & Output</h3>
+                        <p class="phase-subtitle">User-Facing Layer</p>
+                        <ul class="phase-list">
+                            <li>Semantic Search (concept-based)</li>
+                            <li>Interactive Chat & Review</li>
+                            <li>Document Generation</li>
+                            <li>Export (Markdown / PDF / DOCX)</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- HOW IT WORKS (8 steps) -->
+    <section class="how-it-works" id="how-it-works">
+        <div class="container">
+            <div class="section-header">
+                <div class="section-tag">Workflow</div>
+                <h2>End-to-End in 8 Steps</h2>
+                <p class="section-sub">From document upload to publication-ready output — with human gates at every critical stage.</p>
+            </div>
+            <div class="workflow-timeline">
+                <div class="wf-step" data-aos>
+                    <div class="wf-num">1</div>
+                    <div class="wf-content">
+                        <h3>Install Domain</h3>
+                        <p>Download a domain from the registry — Legal Adjudication, IBC Verification, Contract Analysis, or custom. Each includes specialized agent teams.</p>
+                        <code>pageindex domain install legal-adjudication</code>
+                    </div>
+                </div>
+                <div class="wf-step" data-aos>
+                    <div class="wf-num">2</div>
+                    <div class="wf-content">
+                        <h3>Upload & Validate</h3>
+                        <p>Drag-and-drop documents into your local client. PageIndex validates format, detects document type, extracts structure, and shows a preview with cost estimate.</p>
+                    </div>
+                </div>
+                <div class="wf-step" data-aos>
+                    <div class="wf-num">3</div>
+                    <div class="wf-content">
+                        <h3>AI Analysis & Indexing</h3>
+                        <p>PageIndex builds a hierarchical tree of your document. Extracts facts, citations, entities, key sections. Creates summaries at each level — instantly on your machine.</p>
+                    </div>
+                </div>
+                <div class="wf-step" data-aos>
+                    <div class="wf-num">4</div>
+                    <div class="wf-content">
+                        <h3>Human Enrichment (Chat)</h3>
+                        <p>Review AI findings in an interactive chat. Add notes, correct interpretations, ask questions, refine issue framing. Your annotations flow into the agent pipeline.</p>
+                    </div>
+                </div>
+                <div class="wf-step" data-aos>
+                    <div class="wf-num">5</div>
+                    <div class="wf-content">
+                        <h3>Agent Pipeline (Cloud)</h3>
+                        <p>Run the full pipeline in the cloud. Multiple specialized agents process in sequence: Clerk → Verifier → Registrar → Judge → Drafter. Watch real-time logs streaming to your client.</p>
+                    </div>
+                </div>
+                <div class="wf-step" data-aos>
+                    <div class="wf-num">6</div>
+                    <div class="wf-content">
+                        <h3>Human Review Gates</h3>
+                        <p>At critical stages (after stress-testing, before final order), the pipeline pauses. You or your team approves or rejects. Rejection reason automatically fed back.</p>
+                    </div>
+                </div>
+                <div class="wf-step" data-aos>
+                    <div class="wf-num">7</div>
+                    <div class="wf-content">
+                        <h3>Final Document Generation</h3>
+                        <p>Agents synthesize your analysis into a publication-ready document: court orders, compliance reports, resolution plans, audits. All outputs formatted, cited, and professional.</p>
+                    </div>
+                </div>
+                <div class="wf-step" data-aos>
+                    <div class="wf-num">8</div>
+                    <div class="wf-content">
+                        <h3>Feedback & Improvement</h3>
+                        <p>Rate the output. Flag what was wrong. Your feedback trains the domain and helps the creator improve for everyone.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- DOMAIN PIPELINES / USE CASES -->
+    <section class="domains" id="domains">
+        <div class="container">
+            <div class="section-header">
+                <div class="section-tag">Domain Pipelines</div>
+                <h2>Pre-Built Agent Teams</h2>
+                <p class="section-sub">Download, customize, and deploy domain-specific AI pipelines. Or build your own with the SDK.</p>
+            </div>
+            <div class="domains-grid">
+                <div class="domain-card" data-aos>
+                    <div class="domain-header">
+                        <span class="domain-emoji">⚖️</span>
+                        <span class="domain-badge">7 Agents</span>
+                    </div>
+                    <h3>Legal Adjudication</h3>
+                    <p>Frame contested issues. Stress-test arguments. Draft formal court orders with IRAC reasoning.</p>
+                    <div class="domain-pipeline-visual">
+                        <span class="agent-chip">Clerk</span>
+                        <span class="agent-arrow">→</span>
+                        <span class="agent-chip">Verifier</span>
+                        <span class="agent-arrow">→</span>
+                        <span class="agent-chip">Registrar</span>
+                        <span class="agent-arrow">→</span>
+                        <span class="agent-chip">Procedural</span>
+                        <span class="agent-arrow">→</span>
+                        <span class="agent-chip">Devil's Advocate</span>
+                        <span class="agent-arrow">→</span>
+                        <span class="agent-chip">Judge</span>
+                        <span class="agent-arrow">→</span>
+                        <span class="agent-chip">Drafter</span>
+                    </div>
+                    <div class="domain-meta">
+                        <div><strong>Input:</strong> Petitioner + Respondent submissions</div>
+                        <div><strong>Output:</strong> Formal court order with IRAC reasoning</div>
+                        <div><strong>Avg Time:</strong> 5–15 minutes per case</div>
+                        <div><strong>Human Gates:</strong> After Devil's Advocate stress-testing</div>
+                    </div>
+                </div>
+                <div class="domain-card" data-aos>
+                    <div class="domain-header">
+                        <span class="domain-emoji">💰</span>
+                        <span class="domain-badge">5 Stages</span>
+                    </div>
+                    <h3>IBC Resolution Verification</h3>
+                    <p>Verify resolution plans against legal thresholds and financial viability under the Insolvency & Bankruptcy Code.</p>
+                    <div class="domain-pipeline-visual">
+                        <span class="agent-chip">Intake</span>
+                        <span class="agent-arrow">→</span>
+                        <span class="agent-chip">Section 29A</span>
+                        <span class="agent-arrow">→</span>
+                        <span class="agent-chip">Reg 38</span>
+                        <span class="agent-arrow">→</span>
+                        <span class="agent-chip">Financial</span>
+                        <span class="agent-arrow">→</span>
+                        <span class="agent-chip">Report</span>
+                    </div>
+                    <div class="domain-meta">
+                        <div><strong>Input:</strong> Information Memorandum + Resolution Plan + Creditor claims</div>
+                        <div><strong>Output:</strong> Verification report (Approve / Flag / Reject)</div>
+                        <div><strong>Avg Time:</strong> 10–20 minutes per matter</div>
+                        <div><strong>Audit Trail:</strong> Full compliance log for regulatory review</div>
+                    </div>
+                </div>
+                <div class="domain-card" data-aos>
+                    <div class="domain-header">
+                        <span class="domain-emoji">📋</span>
+                        <span class="domain-badge upcoming">Upcoming</span>
+                    </div>
+                    <h3>Contract Analysis</h3>
+                    <p>Identify risks, non-standard clauses, and compliance gaps in contracts automatically.</p>
+                    <div class="domain-pipeline-visual">
+                        <span class="agent-chip">Extractor</span>
+                        <span class="agent-arrow">→</span>
+                        <span class="agent-chip">Analyzer</span>
+                        <span class="agent-arrow">→</span>
+                        <span class="agent-chip">Risk</span>
+                        <span class="agent-arrow">→</span>
+                        <span class="agent-chip">Reporter</span>
+                    </div>
+                    <div class="domain-meta">
+                        <div><strong>Input:</strong> Contract PDF or Word document</div>
+                        <div><strong>Output:</strong> Risk summary, clause review, compliance checklist</div>
+                    </div>
+                </div>
+                <div class="domain-card" data-aos>
+                    <div class="domain-header">
+                        <span class="domain-emoji">🧩</span>
+                        <span class="domain-badge diy">Build Your Own</span>
+                    </div>
+                    <h3>Custom Domain SDK</h3>
+                    <p>Create custom agent pipelines for any industry using the Domain SDK. Publish on the registry and monetize your expertise.</p>
+                    <div class="domain-pipeline-visual">
+                        <span class="agent-chip">Your Agent 1</span>
+                        <span class="agent-arrow">→</span>
+                        <span class="agent-chip">Your Agent 2</span>
+                        <span class="agent-arrow">→</span>
+                        <span class="agent-chip">…</span>
+                    </div>
+                    <div class="domain-meta">
+                        <div><strong>SDK Includes:</strong> Scaffolding, testing harness, publishing tools</div>
+                        <div><strong>Skills Files:</strong> Markdown-based domain expertise</div>
+                        <div><strong>Monetize:</strong> Publish on registry, earn per use</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- EXPERT AGENT FRAMEWORK (from Gemini) -->
+    <section class="agent-framework" id="agents">
+        <div class="container">
+            <div class="section-header">
+                <div class="section-tag">Agent Architecture</div>
+                <h2>The 5-Part Expert Agent Framework</h2>
+                <p class="section-sub">Every agent in PageIndex follows a structured SOP designed for maximum reliability and zero hallucination.</p>
+            </div>
+            <div class="framework-grid">
+                <div class="fw-card" data-aos>
+                    <div class="fw-num">01</div>
+                    <h3>Role & Persona Definition</h3>
+                    <p class="fw-subtitle">The "Who"</p>
+                    <p>Setting professional boundaries — e.g., "Elite Judicial Clerk" with specific domain expertise and behavioral constraints.</p>
+                </div>
+                <div class="fw-card" data-aos>
+                    <div class="fw-num">02</div>
+                    <h3>Input Architecture</h3>
+                    <p class="fw-subtitle">The "What"</p>
+                    <p>Defining input formats and source prioritization — e.g., "Pleadings vs. Exhibits" with structured schemas.</p>
+                </div>
+                <div class="fw-card" data-aos>
+                    <div class="fw-num">03</div>
+                    <h3>Analytical Engine / SOP</h3>
+                    <p class="fw-subtitle">The "How"</p>
+                    <p>Step-by-step algorithms using Chain of Thought (CoT) reasoning — deterministic, auditable workflows.</p>
+                </div>
+                <div class="fw-card" data-aos>
+                    <div class="fw-num">04</div>
+                    <h3>Output Specification</h3>
+                    <p class="fw-subtitle">The "Deliverable"</p>
+                    <p>Mandatory structured formats (JSON/Markdown) without conversational filler — directly usable outputs.</p>
+                </div>
+                <div class="fw-card" data-aos>
+                    <div class="fw-num">05</div>
+                    <h3>Guardrails & Constraints</h3>
+                    <p class="fw-subtitle">The "Do Nots"</p>
+                    <p>Strict anti-hallucination rules, failsafes, citation requirements, and confidence thresholds.</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- LEGAL PIPELINE DEEP DIVE (from Manual) -->
+    <section class="legal-deep-dive" id="legal-pipeline">
+        <div class="container">
+            <div class="section-header">
+                <div class="section-tag">Deep Dive</div>
+                <h2>Legal Adjudication Pipeline</h2>
+                <p class="section-sub">A detailed look at the three-agent adversarial pipeline that powers court order generation.</p>
+            </div>
+            <div class="agents-detail-grid">
+                <div class="agent-detail-card clerk" data-aos>
+                    <div class="adc-header">
+                        <span class="adc-stage">Stage 1</span>
+                        <span class="adc-icon">🗂️</span>
+                    </div>
+                    <h3>Clerk Agent</h3>
+                    <p>Reads each party's document and extracts a structured summary — facts, legal issues, citations, and prayers — ready for adversarial comparison. Processes both parties <strong>in parallel</strong>.</p>
+                    <div class="adc-output">
+                        <h4>Output: StandardizedPartySubmission</h4>
+                        <ul>
+                            <li><strong>extracted_facts</strong> — statements anchored to page references</li>
+                            <li><strong>issues_raised</strong> — legal issues in the party's own framing</li>
+                            <li><strong>cited_laws_and_cases</strong> — statutes and case citations</li>
+                            <li><strong>prayers</strong> — specific reliefs sought</li>
+                        </ul>
+                    </div>
+                </div>
+                <div class="agent-detail-card registrar" data-aos>
+                    <div class="adc-header">
+                        <span class="adc-stage">Stage 2</span>
+                        <span class="adc-icon">⚖️</span>
+                    </div>
+                    <h3>Registrar Agent</h3>
+                    <p>Compares both Clerk outputs and produces the <strong>Adversarial Matrix</strong> — a neutral, issue-by-issue map of the dispute. This is the most critical document in the pipeline.</p>
+                    <div class="adc-output">
+                        <h4>Output: Adversarial Matrix</h4>
+                        <ul>
+                            <li><strong>undisputed_background</strong> — agreed facts for narrative</li>
+                            <li><strong>framed_issues</strong> — neutral statements with both stances</li>
+                            <li><strong>human_review_status</strong> — mandatory approval gate</li>
+                        </ul>
+                    </div>
+                </div>
+                <div class="agent-detail-card judge" data-aos>
+                    <div class="adc-header">
+                        <span class="adc-stage">Stage 3</span>
+                        <span class="adc-icon">🔨</span>
+                    </div>
+                    <h3>Judge Agent</h3>
+                    <p>Applies IRAC reasoning (Issue–Rule–Application–Conclusion) to each framed issue <strong>sequentially</strong>, then synthesises a formal court order with complete reasoning.</p>
+                    <div class="adc-output">
+                        <h4>Output: Draft Court Order</h4>
+                        <ul>
+                            <li><strong>background_facts</strong> — cohesive narrative paragraph</li>
+                            <li><strong>reasoned_decisions</strong> — IRAC analysis per issue</li>
+                            <li><strong>final_order</strong> — operative paragraph with directions</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+            <div class="review-gate-callout">
+                <div class="rgc-icon">⚠️</div>
+                <div class="rgc-content">
+                    <h4>Human Review Gate</h4>
+                    <p>Between the Registrar and the Judge there is a <strong>mandatory human review gate</strong>. No AI analysis proceeds until a reviewer has examined the Adversarial Matrix and approved. This is the single most important quality control point in the pipeline.</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- FEATURES (Tabbed) -->
+    <section class="features" id="features">
+        <div class="container">
+            <div class="section-header">
+                <div class="section-tag">Features</div>
+                <h2>Powerful Capabilities</h2>
+                <p class="section-sub">Enterprise-grade features across every layer of the platform.</p>
+            </div>
+            <div class="features-tabs">
+                <div class="tabs-nav">
+                    <button class="tab-btn active" data-tab="client">Client</button>
+                    <button class="tab-btn" data-tab="backend">Backend</button>
+                    <button class="tab-btn" data-tab="teams">Teams</button>
+                    <button class="tab-btn" data-tab="privacy">Privacy & Security</button>
+                </div>
+
+                <div class="tab-panel active" id="client-tab">
+                    <div class="features-grid">
+                        <div class="feature-card"><div class="fc-icon">📥</div><h4>Document Validation</h4><p>Validate format, size, completeness before upload. Instant format detection. Cost estimate in real-time.</p></div>
+                        <div class="feature-card"><div class="fc-icon">🗂️</div><h4>Case Management</h4><p>Organize documents into cases. Group analyses. Track iterations. Compare outputs across versions.</p></div>
+                        <div class="feature-card"><div class="fc-icon">💬</div><h4>Interactive Chat</h4><p>Review AI findings in real-time. Ask questions. Add notes and corrections. Annotations flow into the pipeline.</p></div>
+                        <div class="feature-card"><div class="fc-icon">📊</div><h4>Local Preview</h4><p>Fast local analysis before cloud processing. Extract key facts, entities, issues instantly.</p></div>
+                        <div class="feature-card"><div class="fc-icon">🔍</div><h4>Full-Text Search</h4><p>FTS5-powered search across all documents and results. Find cases, issues, citations instantly.</p></div>
+                        <div class="feature-card"><div class="fc-icon">🌐</div><h4>Offline First</h4><p>Queue documents locally while offline. Auto-sync to cloud when connected. No lost work.</p></div>
+                        <div class="feature-card"><div class="fc-icon">🎛️</div><h4>Domain Customization</h4><p>Override skills, prompts, LLM models per domain. Custom templates. Version control.</p></div>
+                        <div class="feature-card"><div class="fc-icon">📦</div><h4>Domain Manager</h4><p>Install/update domains from registry. Check for updates. Rollback. One-click publish.</p></div>
+                    </div>
+                </div>
+
+                <div class="tab-panel" id="backend-tab">
+                    <div class="features-grid">
+                        <div class="feature-card"><div class="fc-icon">⏳</div><h4>Async Job Queue</h4><p>Submit documents, get job ID. Process in background. Poll status or receive webhook.</p></div>
+                        <div class="feature-card"><div class="fc-icon">📡</div><h4>Real-Time Logs</h4><p>WebSocket streaming of agent execution logs. Watch progress bars live. See exactly what each agent is doing.</p></div>
+                        <div class="feature-card"><div class="fc-icon">🔁</div><h4>Smart Retry</h4><p>Automatic retry with exponential backoff. Partial results if middle agent fails. Re-run single stages.</p></div>
+                        <div class="feature-card"><div class="fc-icon">💰</div><h4>Cost Tracking</h4><p>Track LLM token usage per document, per stage, per agent. Transparent cost breakdown. Monthly dashboard.</p></div>
+                        <div class="feature-card"><div class="fc-icon">🔄</div><h4>Pipeline Orchestration</h4><p>Load domain YAML. Fetch user config. Route agents to correct LLM tiers. Handle dependencies and gates.</p></div>
+                        <div class="feature-card"><div class="fc-icon">📚</div><h4>Result Storage</h4><p>Auto-synced to cloud. Backup and access from any machine. Immutable audit trail.</p></div>
+                        <div class="feature-card"><div class="fc-icon">🔒</div><h4>Data Encryption</h4><p>TLS for client ↔ cloud. Encrypted at rest. User-controlled encryption keys. GDPR/SOX compliant.</p></div>
+                        <div class="feature-card"><div class="fc-icon">⚙️</div><h4>Configurable Retention</h4><p>Auto-delete after N days. Keep only analysis results. Full deletion on demand.</p></div>
+                    </div>
+                </div>
+
+                <div class="tab-panel" id="teams-tab">
+                    <div class="features-grid">
+                        <div class="feature-card"><div class="fc-icon">👥</div><h4>Team Workspaces</h4><p>Multiple users share matters/cases. Real-time collaboration. Shared chat history and annotations.</p></div>
+                        <div class="feature-card"><div class="fc-icon">✅</div><h4>Approval Workflows</h4><p>Assign approvers by role: Analyst → Expert → Operations. Track approvals with timestamps.</p></div>
+                        <div class="feature-card"><div class="fc-icon">📋</div><h4>Role-Based Access</h4><p>Admin, Analyst, Expert, Viewer roles with granular permissions. Control who can upload, approve, export.</p></div>
+                        <div class="feature-card"><div class="fc-icon">🔔</div><h4>Notifications</h4><p>Email alerts on pipeline completion, approvals needed, cost overages. Slack/Teams integration.</p></div>
+                        <div class="feature-card"><div class="fc-icon">📊</div><h4>Team Analytics</h4><p>Dashboard: cases processed, avg time, cost per user, domain usage. Team productivity insights.</p></div>
+                        <div class="feature-card"><div class="fc-icon">💬</div><h4>Live Collaboration</h4><p>Threaded comments on cases. @mention teammates. Decision audit trail. Integrated with case history.</p></div>
+                        <div class="feature-card"><div class="fc-icon">📁</div><h4>Shared Libraries</h4><p>Team-wide templates, style guides, precedents. Reuse across cases. Version controlled.</p></div>
+                        <div class="feature-card"><div class="fc-icon">🔐</div><h4>Audit Logging</h4><p>Immutable log of all user actions. Compliance-ready for SOX, HIPAA, GDPR audits.</p></div>
+                    </div>
+                </div>
+
+                <div class="tab-panel" id="privacy-tab">
+                    <div class="features-grid">
+                        <div class="feature-card"><div class="fc-icon">🏠</div><h4>Docker Client</h4><p>Run entirely on your machine. Only documents needed for processing sent to cloud.</p></div>
+                        <div class="feature-card"><div class="fc-icon">🤖</div><h4>Local Agent Execution</h4><p>Run fast agents locally. Keep sensitive analysis on your machine. Hybrid mode supported.</p></div>
+                        <div class="feature-card"><div class="fc-icon">🔐</div><h4>End-to-End Encryption</h4><p>TLS 1.3 for transport. At-rest encryption with your keys. Platform never sees plaintext.</p></div>
+                        <div class="feature-card"><div class="fc-icon">🗑️</div><h4>Right to Deletion</h4><p>Instant deletion on demand. No backups retained. GDPR/CCPA compliant. Verified deletion.</p></div>
+                        <div class="feature-card"><div class="fc-icon">🔍</div><h4>Data Visibility</h4><p>See exactly what data is sent to cloud. Download your data anytime. No hidden tracking.</p></div>
+                        <div class="feature-card"><div class="fc-icon">✋</div><h4>No Model Training</h4><p>Your documents never used to train models. Strict data usage policy. Opt-out of analytics.</p></div>
+                        <div class="feature-card"><div class="fc-icon">📅</div><h4>Custom Retention</h4><p>Auto-delete raw documents after processing. Retention: 7, 30, or custom days.</p></div>
+                        <div class="feature-card"><div class="fc-icon">📄</div><h4>Compliance Docs</h4><p>SOX, HIPAA, GDPR, SOC2 documentation. Regular security audits. Pen test reports.</p></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- DOMAIN REGISTRY -->
+    <section class="registry" id="registry">
+        <div class="container">
+            <div class="section-header">
+                <div class="section-tag">Marketplace</div>
+                <h2>Domain Registry & Marketplace</h2>
+                <p class="section-sub">Download pre-built domains or publish your own. Earn as others use your expertise.</p>
+            </div>
+            <div class="registry-grid">
+                <div class="registry-item">
+                    <div class="ri-header">
+                        <div class="ri-title">Legal Adjudication v1.2.5</div>
+                        <div class="ri-rating">⭐ 4.8 <span>(412 reviews)</span></div>
+                    </div>
+                    <p>7-agent legal case adjudication pipeline. Frame issues, stress-test arguments, draft formal court orders.</p>
+                    <div class="ri-stats">
+                        <span>1.2K downloads</span>
+                        <span>Avg cost: $0.08/case</span>
+                        <span>5-15 min/case</span>
+                    </div>
+                    <button class="btn-primary btn-sm">Install</button>
+                </div>
+                <div class="registry-item">
+                    <div class="ri-header">
+                        <div class="ri-title">IBC Resolution Verification v2.0.1</div>
+                        <div class="ri-rating">⭐ 4.9 <span>(287 reviews)</span></div>
+                    </div>
+                    <p>5-stage pipeline: verify resolution plans against legal thresholds, compliance, and financial viability.</p>
+                    <div class="ri-stats">
+                        <span>892 downloads</span>
+                        <span>Avg cost: $0.12/matter</span>
+                        <span>10-20 min/matter</span>
+                    </div>
+                    <button class="btn-primary btn-sm">Install</button>
+                </div>
+                <div class="registry-item">
+                    <div class="ri-header">
+                        <div class="ri-title">Contract Risk Analysis v1.0.0</div>
+                        <div class="ri-rating">⭐ 4.6 <span>(45 reviews)</span></div>
+                    </div>
+                    <p>Identify risks, non-standard clauses, compliance gaps in contracts. Community domain — free.</p>
+                    <div class="ri-stats">
+                        <span>Community domain</span>
+                        <span>Free</span>
+                    </div>
+                    <button class="btn-ghost btn-sm">Preview</button>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- PRICING -->
+    <section class="pricing" id="pricing">
+        <div class="container">
+            <div class="section-header">
+                <div class="section-tag">Pricing</div>
+                <h2>Simple, Transparent Pricing</h2>
+                <p class="section-sub">Pay only for what you use. No hidden fees. Cancel anytime.</p>
+            </div>
+            <div class="pricing-grid">
+                <div class="pricing-card" data-aos>
+                    <h3>Free</h3>
+                    <div class="price">$0</div>
+                    <ul class="pricing-features">
+                        <li class="included">Desktop client (Docker)</li>
+                        <li class="included">1 free domain (legal-adjudication)</li>
+                        <li class="included">5 documents/month</li>
+                        <li class="included">Local analysis & chat</li>
+                        <li class="excluded">Cloud pipeline processing</li>
+                        <li class="excluded">Team collaboration</li>
+                        <li class="excluded">Priority support</li>
+                    </ul>
+                    <a href="#get-started" class="btn-ghost btn-block">Get Started</a>
+                </div>
+                <div class="pricing-card featured" data-aos>
+                    <div class="pricing-badge">Most Popular</div>
+                    <h3>Pro</h3>
+                    <div class="price">$99<span>/month</span></div>
+                    <ul class="pricing-features">
+                        <li class="included">Desktop client (Docker)</li>
+                        <li class="included">Unlimited domains</li>
+                        <li class="included">100 documents/month</li>
+                        <li class="included">Cloud pipeline processing</li>
+                        <li class="included">Team collaboration (up to 5)</li>
+                        <li class="included">Result history & backup</li>
+                        <li class="included">Email support</li>
+                    </ul>
+                    <p class="pricing-note">Pay-as-you-go overage: $1 per 10 documents</p>
+                    <a href="#get-started" class="btn-primary btn-block">Start Free Trial</a>
+                </div>
+                <div class="pricing-card" data-aos>
+                    <h3>Enterprise</h3>
+                    <div class="price">Custom</div>
+                    <ul class="pricing-features">
+                        <li class="included">Everything in Pro</li>
+                        <li class="included">Unlimited documents</li>
+                        <li class="included">Unlimited team members</li>
+                        <li class="included">Custom domains (SDK)</li>
+                        <li class="included">Local agent execution</li>
+                        <li class="included">Advanced analytics</li>
+                        <li class="included">Dedicated support & SLA</li>
+                    </ul>
+                    <a href="#get-started" class="btn-ghost btn-block">Contact Sales</a>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- TESTIMONIALS -->
+    <section class="testimonials">
+        <div class="container">
+            <div class="section-header">
+                <div class="section-tag">Testimonials</div>
+                <h2>Trusted by Legal & Compliance Teams</h2>
+            </div>
+            <div class="testimonials-grid">
+                <div class="testimonial-card" data-aos>
+                    <p class="quote">"PageIndex cut our case analysis time from 2 weeks to 3 hours. The human-in-the-loop design means we never lose control over the reasoning. Essential for our firm."</p>
+                    <div class="testimonial-author">
+                        <div class="author-avatar">PS</div>
+                        <div>
+                            <div class="author-name">Priya Sharma</div>
+                            <div class="author-role">Senior Associate, Law Firm</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="testimonial-card" data-aos>
+                    <p class="quote">"The IBC verification pipeline is spot-on. Saved us from approving a non-compliant plan. The liquidation waterfall calculation is bulletproof."</p>
+                    <div class="testimonial-author">
+                        <div class="author-avatar">RP</div>
+                        <div>
+                            <div class="author-name">Rajesh Patel</div>
+                            <div class="author-role">Insolvency Professional</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="testimonial-card" data-aos>
+                    <p class="quote">"Hosting on our own Docker means confidential client data never leaves our servers. The audit trail is perfect for compliance audits. Exactly what we needed."</p>
+                    <div class="testimonial-author">
+                        <div class="author-avatar">MS</div>
+                        <div>
+                            <div class="author-name">Meera Singh</div>
+                            <div class="author-role">Compliance Officer, Corporate</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- DOMAIN MANUALS HUB -->
+    <section class="documentation" id="docs">
+        <div class="container">
+            <div class="section-header">
+                <div class="section-tag">Domain Manuals</div>
+                <h2>Complete Pipeline Documentation</h2>
+                <p class="section-sub">Every domain has a full agent pipeline manual — explore the Clerk, Registrar, Judge workflow and status reference for each vertical.</p>
+            </div>
+
+            <!-- Legal Domain Group -->
+            <div class="domain-group">
+                <div class="domain-group-header">
+                    <span class="dg-icon">⚖️</span>
+                    <div>
+                        <h3 class="dg-title">Legal</h3>
+                        <p class="dg-sub">6 specialized pipelines for legal document processing</p>
+                    </div>
+                </div>
+                <div class="manuals-grid">
+                    <div class="manual-card">
+                        <div class="mc-header">
+                            <span class="mc-icon">🔨</span>
+                            <span class="mc-badge">7 Agents</span>
+                        </div>
+                        <h4>Court Orders</h4>
+                        <p>Adversarial multi-agent pipeline for drafting formal court orders with IRAC reasoning.</p>
+                        <div class="mc-links">
+                            <a href="domain_manuals/legal/court_orders/index.html">Overview</a>
+                            <a href="domain_manuals/legal/court_orders/workflow.html">Workflow</a>
+                            <a href="domain_manuals/legal/court_orders/clerk.html">Clerk</a>
+                            <a href="domain_manuals/legal/court_orders/registrar.html">Registrar</a>
+                            <a href="domain_manuals/legal/court_orders/judge.html">Judge</a>
+                            <a href="domain_manuals/legal/court_orders/statuses.html">Statuses</a>
+                        </div>
+                    </div>
+                    <div class="manual-card">
+                        <div class="mc-header">
+                            <span class="mc-icon">📜</span>
+                            <span class="mc-badge">7 Agents</span>
+                        </div>
+                        <h4>Arbitral Awards</h4>
+                        <p>Process witness statements and contracts to draft structured arbitral awards.</p>
+                        <div class="mc-links">
+                            <a href="domain_manuals/legal/arbitral_award/index.html">Overview</a>
+                            <a href="domain_manuals/legal/arbitral_award/workflow.html">Workflow</a>
+                            <a href="domain_manuals/legal/arbitral_award/clerk.html">Clerk</a>
+                            <a href="domain_manuals/legal/arbitral_award/registrar.html">Registrar</a>
+                            <a href="domain_manuals/legal/arbitral_award/judge.html">Judge</a>
+                            <a href="domain_manuals/legal/arbitral_award/statuses.html">Statuses</a>
+                        </div>
+                    </div>
+                    <div class="manual-card">
+                        <div class="mc-header">
+                            <span class="mc-icon">🔍</span>
+                            <span class="mc-badge">7 Agents</span>
+                        </div>
+                        <h4>Due Diligence</h4>
+                        <p>Analyze data rooms and financials to produce comprehensive due diligence reports.</p>
+                        <div class="mc-links">
+                            <a href="domain_manuals/legal/due_diligence/index.html">Overview</a>
+                            <a href="domain_manuals/legal/due_diligence/workflow.html">Workflow</a>
+                            <a href="domain_manuals/legal/due_diligence/clerk.html">Clerk</a>
+                            <a href="domain_manuals/legal/due_diligence/registrar.html">Registrar</a>
+                            <a href="domain_manuals/legal/due_diligence/judge.html">Judge</a>
+                            <a href="domain_manuals/legal/due_diligence/statuses.html">Statuses</a>
+                        </div>
+                    </div>
+                    <div class="manual-card">
+                        <div class="mc-header">
+                            <span class="mc-icon">✅</span>
+                            <span class="mc-badge">7 Agents</span>
+                        </div>
+                        <h4>Compliance Reports</h4>
+                        <p>Regulatory compliance analysis with audit trails and gap identification.</p>
+                        <div class="mc-links">
+                            <a href="domain_manuals/legal/compliance_report/index.html">Overview</a>
+                            <a href="domain_manuals/legal/compliance_report/workflow.html">Workflow</a>
+                            <a href="domain_manuals/legal/compliance_report/clerk.html">Clerk</a>
+                            <a href="domain_manuals/legal/compliance_report/registrar.html">Registrar</a>
+                            <a href="domain_manuals/legal/compliance_report/judge.html">Judge</a>
+                            <a href="domain_manuals/legal/compliance_report/statuses.html">Statuses</a>
+                        </div>
+                    </div>
+                    <div class="manual-card">
+                        <div class="mc-header">
+                            <span class="mc-icon">💡</span>
+                            <span class="mc-badge">7 Agents</span>
+                        </div>
+                        <h4>Patent Applications</h4>
+                        <p>Technical specs and prior art analysis for patent application drafting.</p>
+                        <div class="mc-links">
+                            <a href="domain_manuals/legal/patent_application/index.html">Overview</a>
+                            <a href="domain_manuals/legal/patent_application/workflow.html">Workflow</a>
+                            <a href="domain_manuals/legal/patent_application/clerk.html">Clerk</a>
+                            <a href="domain_manuals/legal/patent_application/registrar.html">Registrar</a>
+                            <a href="domain_manuals/legal/patent_application/judge.html">Judge</a>
+                            <a href="domain_manuals/legal/patent_application/statuses.html">Statuses</a>
+                        </div>
+                    </div>
+                    <div class="manual-card">
+                        <div class="mc-header">
+                            <span class="mc-icon">📋</span>
+                            <span class="mc-badge">7 Agents</span>
+                        </div>
+                        <h4>Wills & Testaments</h4>
+                        <p>Estate planning document analysis and will drafting pipeline.</p>
+                        <div class="mc-links">
+                            <a href="domain_manuals/legal/will_testament/index.html">Overview</a>
+                            <a href="domain_manuals/legal/will_testament/workflow.html">Workflow</a>
+                            <a href="domain_manuals/legal/will_testament/clerk.html">Clerk</a>
+                            <a href="domain_manuals/legal/will_testament/registrar.html">Registrar</a>
+                            <a href="domain_manuals/legal/will_testament/judge.html">Judge</a>
+                            <a href="domain_manuals/legal/will_testament/statuses.html">Statuses</a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Financial Domain Group -->
+            <div class="domain-group">
+                <div class="domain-group-header">
+                    <span class="dg-icon">💰</span>
+                    <div>
+                        <h3 class="dg-title">Financial Services</h3>
+                        <p class="dg-sub">4 specialized pipelines for banking, finance, insurance & insolvency</p>
+                    </div>
+                </div>
+                <div class="manuals-grid">
+                    <div class="manual-card">
+                        <div class="mc-header">
+                            <span class="mc-icon">🏦</span>
+                            <span class="mc-badge">7 Agents</span>
+                        </div>
+                        <h4>Banking</h4>
+                        <p>Credit analysis, loan underwriting, and regulatory reporting pipelines.</p>
+                        <div class="mc-links">
+                            <a href="domain_manuals/banking/index.html">Overview</a>
+                            <a href="domain_manuals/banking/workflow.html">Workflow</a>
+                            <a href="domain_manuals/banking/clerk.html">Clerk</a>
+                            <a href="domain_manuals/banking/registrar.html">Registrar</a>
+                            <a href="domain_manuals/banking/judge.html">Judge</a>
+                            <a href="domain_manuals/banking/statuses.html">Statuses</a>
+                        </div>
+                    </div>
+                    <div class="manual-card">
+                        <div class="mc-header">
+                            <span class="mc-icon">📈</span>
+                            <span class="mc-badge">7 Agents</span>
+                        </div>
+                        <h4>Finance</h4>
+                        <p>Investment memos, equity research, CIMs, and financial modeling pipelines.</p>
+                        <div class="mc-links">
+                            <a href="domain_manuals/finance/index.html">Overview</a>
+                            <a href="domain_manuals/finance/workflow.html">Workflow</a>
+                            <a href="domain_manuals/finance/clerk.html">Clerk</a>
+                            <a href="domain_manuals/finance/registrar.html">Registrar</a>
+                            <a href="domain_manuals/finance/judge.html">Judge</a>
+                            <a href="domain_manuals/finance/statuses.html">Statuses</a>
+                        </div>
+                    </div>
+                    <div class="manual-card">
+                        <div class="mc-header">
+                            <span class="mc-icon">🛡️</span>
+                            <span class="mc-badge">7 Agents</span>
+                        </div>
+                        <h4>Insurance</h4>
+                        <p>Claims processing, policy analysis, and underwriting decision pipelines.</p>
+                        <div class="mc-links">
+                            <a href="domain_manuals/insurance/index.html">Overview</a>
+                            <a href="domain_manuals/insurance/workflow.html">Workflow</a>
+                            <a href="domain_manuals/insurance/clerk.html">Clerk</a>
+                            <a href="domain_manuals/insurance/registrar.html">Registrar</a>
+                            <a href="domain_manuals/insurance/judge.html">Judge</a>
+                            <a href="domain_manuals/insurance/statuses.html">Statuses</a>
+                        </div>
+                    </div>
+                    <div class="manual-card">
+                        <div class="mc-header">
+                            <span class="mc-icon">§</span>
+                            <span class="mc-badge">5 Stages</span>
+                        </div>
+                        <h4>Insolvency (IBC)</h4>
+                        <p>Resolution plan verification under Insolvency & Bankruptcy Code with creditor analysis.</p>
+                        <div class="mc-links">
+                            <a href="domain_manuals/insolvency/index.html">Overview</a>
+                            <a href="domain_manuals/insolvency/workflow.html">Workflow</a>
+                            <a href="domain_manuals/insolvency/clerk.html">Clerk</a>
+                            <a href="domain_manuals/insolvency/registrar.html">Registrar</a>
+                            <a href="domain_manuals/insolvency/judge.html">Judge</a>
+                            <a href="domain_manuals/insolvency/statuses.html">Statuses</a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Other Industries Group -->
+            <div class="domain-group">
+                <div class="domain-group-header">
+                    <span class="dg-icon">🌐</span>
+                    <div>
+                        <h3 class="dg-title">Other Industries</h3>
+                        <p class="dg-sub">6 domain pipelines spanning healthcare, tech, logistics & more</p>
+                    </div>
+                </div>
+                <div class="manuals-grid">
+                    <div class="manual-card">
+                        <div class="mc-header">
+                            <span class="mc-icon">🏥</span>
+                            <span class="mc-badge">7 Agents</span>
+                        </div>
+                        <h4>Healthcare</h4>
+                        <p>Patient records, lab analysis, and diagnostic report generation pipelines.</p>
+                        <div class="mc-links">
+                            <a href="domain_manuals/healthcare/index.html">Overview</a>
+                            <a href="domain_manuals/healthcare/workflow.html">Workflow</a>
+                            <a href="domain_manuals/healthcare/clerk.html">Clerk</a>
+                            <a href="domain_manuals/healthcare/registrar.html">Registrar</a>
+                            <a href="domain_manuals/healthcare/judge.html">Judge</a>
+                            <a href="domain_manuals/healthcare/statuses.html">Statuses</a>
+                        </div>
+                    </div>
+                    <div class="manual-card">
+                        <div class="mc-header">
+                            <span class="mc-icon">💻</span>
+                            <span class="mc-badge">7 Agents</span>
+                        </div>
+                        <h4>Technology</h4>
+                        <p>Requirements analysis, codebase review, and architecture documentation pipelines.</p>
+                        <div class="mc-links">
+                            <a href="domain_manuals/technology/index.html">Overview</a>
+                            <a href="domain_manuals/technology/workflow.html">Workflow</a>
+                            <a href="domain_manuals/technology/clerk.html">Clerk</a>
+                            <a href="domain_manuals/technology/registrar.html">Registrar</a>
+                            <a href="domain_manuals/technology/judge.html">Judge</a>
+                            <a href="domain_manuals/technology/statuses.html">Statuses</a>
+                        </div>
+                    </div>
+                    <div class="manual-card">
+                        <div class="mc-header">
+                            <span class="mc-icon">🎓</span>
+                            <span class="mc-badge">7 Agents</span>
+                        </div>
+                        <h4>Academia</h4>
+                        <p>Research paper analysis, literature review, and thesis evaluation pipelines.</p>
+                        <div class="mc-links">
+                            <a href="domain_manuals/academia/index.html">Overview</a>
+                            <a href="domain_manuals/academia/workflow.html">Workflow</a>
+                            <a href="domain_manuals/academia/clerk.html">Clerk</a>
+                            <a href="domain_manuals/academia/registrar.html">Registrar</a>
+                            <a href="domain_manuals/academia/judge.html">Judge</a>
+                            <a href="domain_manuals/academia/statuses.html">Statuses</a>
+                        </div>
+                    </div>
+                    <div class="manual-card">
+                        <div class="mc-header">
+                            <span class="mc-icon">📦</span>
+                            <span class="mc-badge">7 Agents</span>
+                        </div>
+                        <h4>Logistics</h4>
+                        <p>Supply chain data analysis, demand forecasting, and optimization report pipelines.</p>
+                        <div class="mc-links">
+                            <a href="domain_manuals/logistic/index.html">Overview</a>
+                            <a href="domain_manuals/logistic/workflow.html">Workflow</a>
+                            <a href="domain_manuals/logistic/clerk.html">Clerk</a>
+                            <a href="domain_manuals/logistic/registrar.html">Registrar</a>
+                            <a href="domain_manuals/logistic/judge.html">Judge</a>
+                            <a href="domain_manuals/logistic/statuses.html">Statuses</a>
+                        </div>
+                    </div>
+                    <div class="manual-card">
+                        <div class="mc-header">
+                            <span class="mc-icon">🏠</span>
+                            <span class="mc-badge">7 Agents</span>
+                        </div>
+                        <h4>Real Estate</h4>
+                        <p>Property valuation, title search, and transaction due diligence pipelines.</p>
+                        <div class="mc-links">
+                            <a href="domain_manuals/real_estate/index.html">Overview</a>
+                            <a href="domain_manuals/real_estate/workflow.html">Workflow</a>
+                            <a href="domain_manuals/real_estate/clerk.html">Clerk</a>
+                            <a href="domain_manuals/real_estate/registrar.html">Registrar</a>
+                            <a href="domain_manuals/real_estate/judge.html">Judge</a>
+                            <a href="domain_manuals/real_estate/statuses.html">Statuses</a>
+                        </div>
+                    </div>
+                    <div class="manual-card">
+                        <div class="mc-header">
+                            <span class="mc-icon">📊</span>
+                            <span class="mc-badge">7 Agents</span>
+                        </div>
+                        <h4>Consulting</h4>
+                        <p>Market research, strategy analysis, and management consulting report pipelines.</p>
+                        <div class="mc-links">
+                            <a href="domain_manuals/consulting/index.html">Overview</a>
+                            <a href="domain_manuals/consulting/workflow.html">Workflow</a>
+                            <a href="domain_manuals/consulting/clerk.html">Clerk</a>
+                            <a href="domain_manuals/consulting/registrar.html">Registrar</a>
+                            <a href="domain_manuals/consulting/judge.html">Judge</a>
+                            <a href="domain_manuals/consulting/statuses.html">Statuses</a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- COMPETITIVE ANALYSIS -->
+    <section class="competitive" id="compare">
+        <div class="container">
+            <div class="section-header">
+                <div class="section-tag">Competitive Landscape</div>
+                <h2>Why PageIndex Wins</h2>
+                <p class="section-sub">The document intelligence market is valued at <strong>$14.66B</strong> (2025) and projected to reach <strong>$27.62B</strong> by 2030. See how PageIndex stands apart.</p>
+            </div>
+
+            <!-- Market Stats Bar -->
+            <div class="market-stats-bar">
+                <div class="msb-item">
+                    <div class="msb-value">$14.66B</div>
+                    <div class="msb-label">2025 Market Size</div>
+                </div>
+                <div class="msb-divider"></div>
+                <div class="msb-item">
+                    <div class="msb-value">13.5%</div>
+                    <div class="msb-label">Annual CAGR</div>
+                </div>
+                <div class="msb-divider"></div>
+                <div class="msb-item">
+                    <div class="msb-value">$27.62B</div>
+                    <div class="msb-label">2030 Projection</div>
+                </div>
+                <div class="msb-divider"></div>
+                <div class="msb-item">
+                    <div class="msb-value">0</div>
+                    <div class="msb-label">IBC Competitors</div>
+                </div>
+            </div>
+
+            <!-- Category Tabs -->
+            <div class="comp-tabs">
+                <button class="comp-tab active" data-comp-tab="legal">⚖️ Legal AI</button>
+                <button class="comp-tab" data-comp-tab="docai">📄 Document Intelligence</button>
+                <button class="comp-tab" data-comp-tab="ibc">§ IBC / Bankruptcy</button>
+                <button class="comp-tab" data-comp-tab="builders">🔧 Agent Builders</button>
+            </div>
+
+            <!-- Tab: Legal AI -->
+            <div class="comp-panel active" id="comp-legal">
+                <div class="comp-table-wrapper">
+                    <table class="comp-table">
+                        <thead>
+                            <tr>
+                                <th>Platform</th>
+                                <th>Focus</th>
+                                <th>Multi-Agent</th>
+                                <th>On-Premise</th>
+                                <th>Domain SDK</th>
+                                <th>Pricing</th>
+                                <th>Link</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr class="comp-row-highlight">
+                                <td><strong>PageIndex</strong></td>
+                                <td>Legal + 15 domains</td>
+                                <td><span class="comp-yes">✅ 7-Agent IRAC</span></td>
+                                <td><span class="comp-yes">✅ Docker</span></td>
+                                <td><span class="comp-yes">✅ Full SDK</span></td>
+                                <td>Free / $99/mo</td>
+                                <td>—</td>
+                            </tr>
+                            <tr>
+                                <td>Harvey</td>
+                                <td>Legal research + drafting</td>
+                                <td><span class="comp-yes">✅ Agentic</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-partial">⚠️ Workflow</span></td>
+                                <td>~$50K+/yr</td>
+                                <td><a href="https://harvey.ai" target="_blank" rel="noopener">harvey.ai</a></td>
+                            </tr>
+                            <tr>
+                                <td>Luminance</td>
+                                <td>Contracts + due diligence</td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td>Enterprise</td>
+                                <td><a href="https://www.luminance.com" target="_blank" rel="noopener">luminance.com</a></td>
+                            </tr>
+                            <tr>
+                                <td>CoCounsel</td>
+                                <td>Westlaw-integrated assistant</td>
+                                <td><span class="comp-partial">⚠️ Single</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td>Bundled w/ Westlaw</td>
+                                <td><a href="https://www.thomsonreuters.com/en/products-services/cocounsel.html" target="_blank" rel="noopener">thomsonreuters.com</a></td>
+                            </tr>
+                            <tr>
+                                <td>Lexis+ AI</td>
+                                <td>Research + Shepard's® validation</td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td>Bundled w/ Lexis</td>
+                                <td><a href="https://www.lexisnexis.com/en-us/products/lexis-plus-ai.page" target="_blank" rel="noopener">lexisnexis.com</a></td>
+                            </tr>
+                            <tr>
+                                <td>Legora</td>
+                                <td>Legal workspace</td>
+                                <td><span class="comp-partial">⚠️ Workflows</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td>Subscription</td>
+                                <td><a href="https://legora.com" target="_blank" rel="noopener">legora.com</a></td>
+                            </tr>
+                            <tr>
+                                <td>AI.Law</td>
+                                <td>Court-ready litigation</td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td>Subscription</td>
+                                <td><a href="https://ai.law" target="_blank" rel="noopener">ai.law</a></td>
+                            </tr>
+                            <tr>
+                                <td>Spellbook</td>
+                                <td>Contract drafting (Word)</td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td>$30–100/mo</td>
+                                <td><a href="https://www.spellbook.legal" target="_blank" rel="noopener">spellbook.legal</a></td>
+                            </tr>
+                            <tr>
+                                <td>Kira Systems</td>
+                                <td>Contract intelligence (M&amp;A)</td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td>Enterprise</td>
+                                <td><a href="https://www.litera.com/products/kira/" target="_blank" rel="noopener">litera.com/kira</a></td>
+                            </tr>
+                            <tr>
+                                <td>Ironclad</td>
+                                <td>Contract lifecycle (CLM)</td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td>Tiered</td>
+                                <td><a href="https://ironcladapp.com" target="_blank" rel="noopener">ironcladapp.com</a></td>
+                            </tr>
+                            <tr>
+                                <td>LegalFly</td>
+                                <td>In-house legal workspace</td>
+                                <td><span class="comp-partial">⚠️ Agentic</span></td>
+                                <td><span class="comp-partial">⚠️ On-prem anon</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td>Enterprise</td>
+                                <td><a href="https://www.legalfly.com" target="_blank" rel="noopener">legalfly.com</a></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Tab: Document Intelligence -->
+            <div class="comp-panel" id="comp-docai">
+                <div class="comp-table-wrapper">
+                    <table class="comp-table">
+                        <thead>
+                            <tr>
+                                <th>Platform</th>
+                                <th>Focus</th>
+                                <th>Reasoning</th>
+                                <th>On-Premise</th>
+                                <th>Custom Domains</th>
+                                <th>Pricing</th>
+                                <th>Link</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr class="comp-row-highlight">
+                                <td><strong>PageIndex</strong></td>
+                                <td>Reasoning + extraction</td>
+                                <td><span class="comp-yes">✅ Multi-step</span></td>
+                                <td><span class="comp-yes">✅ Docker</span></td>
+                                <td><span class="comp-yes">✅ SDK</span></td>
+                                <td>Free / $99/mo</td>
+                                <td>—</td>
+                            </tr>
+                            <tr>
+                                <td>Google Document AI</td>
+                                <td>OCR + extraction</td>
+                                <td><span class="comp-no">❌ Statistical</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-partial">⚠️ Processors</span></td>
+                                <td>$0.25–1/page</td>
+                                <td><a href="https://cloud.google.com/document-ai" target="_blank" rel="noopener">cloud.google.com</a></td>
+                            </tr>
+                            <tr>
+                                <td>Azure Document Intelligence</td>
+                                <td>Forms + key-value pairs</td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-partial">⚠️ Custom models</span></td>
+                                <td>Pay-per-use</td>
+                                <td><a href="https://azure.microsoft.com/en-us/products/ai-services/ai-document-intelligence" target="_blank" rel="noopener">azure.microsoft.com</a></td>
+                            </tr>
+                            <tr>
+                                <td>Amazon Textract</td>
+                                <td>Table/form extraction</td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td>Pay-per-page</td>
+                                <td><a href="https://aws.amazon.com/textract" target="_blank" rel="noopener">aws.amazon.com</a></td>
+                            </tr>
+                            <tr>
+                                <td>ABBYY Vantage</td>
+                                <td>Enterprise IDP</td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-partial">⚠️ Available</span></td>
+                                <td><span class="comp-partial">⚠️ Skills market</span></td>
+                                <td>Enterprise</td>
+                                <td><a href="https://www.abbyy.com/vantage/" target="_blank" rel="noopener">abbyy.com</a></td>
+                            </tr>
+                            <tr>
+                                <td>Rossum</td>
+                                <td>Transactional docs</td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-partial">⚠️ Available</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td>Per-document</td>
+                                <td><a href="https://rossum.ai" target="_blank" rel="noopener">rossum.ai</a></td>
+                            </tr>
+                            <tr>
+                                <td>Nanonets</td>
+                                <td>No-code extraction</td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td>Usage-based</td>
+                                <td><a href="https://nanonets.com" target="_blank" rel="noopener">nanonets.com</a></td>
+                            </tr>
+                            <tr>
+                                <td>Landing AI</td>
+                                <td>Visual document AI</td>
+                                <td><span class="comp-partial">⚠️ Agentic</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td>Enterprise</td>
+                                <td><a href="https://landing.ai" target="_blank" rel="noopener">landing.ai</a></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Tab: IBC / Bankruptcy -->
+            <div class="comp-panel" id="comp-ibc">
+                <div class="comp-table-wrapper">
+                    <table class="comp-table">
+                        <thead>
+                            <tr>
+                                <th>Platform</th>
+                                <th>Focus</th>
+                                <th>IBC §29A</th>
+                                <th>Resolution Plans</th>
+                                <th>Waterfall Calc</th>
+                                <th>Pricing</th>
+                                <th>Link</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr class="comp-row-highlight">
+                                <td><strong>PageIndex</strong></td>
+                                <td>Full IBC verification</td>
+                                <td><span class="comp-yes">✅</span></td>
+                                <td><span class="comp-yes">✅</span></td>
+                                <td><span class="comp-yes">✅</span></td>
+                                <td>Free / $99/mo</td>
+                                <td>—</td>
+                            </tr>
+                            <tr>
+                                <td>Stretto Conductor</td>
+                                <td>Bankruptcy case mgmt</td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-partial">⚠️ Analysis</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td>Enterprise</td>
+                                <td><a href="https://www.stretto.com" target="_blank" rel="noopener">stretto.com</a></td>
+                            </tr>
+                            <tr>
+                                <td>Relaw.ai</td>
+                                <td>Bankruptcy attorney tools</td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td>Subscription</td>
+                                <td><a href="https://relaw.ai" target="_blank" rel="noopener">relaw.ai</a></td>
+                            </tr>
+                            <tr>
+                                <td>Relativity aiR</td>
+                                <td>eDiscovery + review</td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-partial">⚠️ Doc review</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td>Enterprise</td>
+                                <td><a href="https://www.relativity.com" target="_blank" rel="noopener">relativity.com</a></td>
+                            </tr>
+                            <tr>
+                                <td>CIRP.App</td>
+                                <td>Claims verification</td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td>Subscription</td>
+                                <td><a href="https://cirp.app" target="_blank" rel="noopener">cirp.app</a></td>
+                            </tr>
+                            <tr>
+                                <td>BRYTER</td>
+                                <td>Legal workflow automation</td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td>Enterprise</td>
+                                <td><a href="https://bryter.com" target="_blank" rel="noopener">bryter.com</a></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="comp-callout">
+                    <div class="cc-icon">🏆</div>
+                    <div>
+                        <h4>Uncontested Market</h4>
+                        <p>PageIndex is the <strong>only purpose-built platform</strong> for IBC resolution plan verification. No competitor offers automated Section 29A eligibility, Regulation 38, or Section 53 liquidation waterfall checks.</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tab: Agent Builders -->
+            <div class="comp-panel" id="comp-builders">
+                <div class="comp-table-wrapper">
+                    <table class="comp-table">
+                        <thead>
+                            <tr>
+                                <th>Platform</th>
+                                <th>Focus</th>
+                                <th>Pre-Built Domains</th>
+                                <th>Enterprise UI</th>
+                                <th>HITL Gates</th>
+                                <th>Pricing</th>
+                                <th>Link</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr class="comp-row-highlight">
+                                <td><strong>PageIndex</strong></td>
+                                <td>Domain marketplace + SDK</td>
+                                <td><span class="comp-yes">✅ 16 domains</span></td>
+                                <td><span class="comp-yes">✅</span></td>
+                                <td><span class="comp-yes">✅ Mandatory</span></td>
+                                <td>Free / $99/mo</td>
+                                <td>—</td>
+                            </tr>
+                            <tr>
+                                <td>CrewAI</td>
+                                <td>Multi-agent framework</td>
+                                <td><span class="comp-no">❌ Build from scratch</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-partial">⚠️ Custom</span></td>
+                                <td>Free (OSS) + Enterprise</td>
+                                <td><a href="https://www.crewai.com" target="_blank" rel="noopener">crewai.com</a></td>
+                            </tr>
+                            <tr>
+                                <td>LangGraph</td>
+                                <td>Stateful agent graphs</td>
+                                <td><span class="comp-no">❌ DIY</span></td>
+                                <td><span class="comp-partial">⚠️ LangSmith</span></td>
+                                <td><span class="comp-partial">⚠️ Custom</span></td>
+                                <td>Free (OSS) + Cloud</td>
+                                <td><a href="https://www.langchain.com/langgraph" target="_blank" rel="noopener">langchain.com</a></td>
+                            </tr>
+                            <tr>
+                                <td>LlamaIndex</td>
+                                <td>RAG + document agents</td>
+                                <td><span class="comp-no">❌ Templates</span></td>
+                                <td><span class="comp-partial">⚠️ LlamaCloud</span></td>
+                                <td><span class="comp-partial">⚠️ Custom</span></td>
+                                <td>Free (OSS) + Cloud</td>
+                                <td><a href="https://www.llamaindex.ai" target="_blank" rel="noopener">llamaindex.ai</a></td>
+                            </tr>
+                            <tr>
+                                <td>Vertex AI Agent Builder</td>
+                                <td>GCP agent platform</td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-yes">✅</span></td>
+                                <td><span class="comp-partial">⚠️ Custom</span></td>
+                                <td>Pay-per-use</td>
+                                <td><a href="https://cloud.google.com/products/agent-builder" target="_blank" rel="noopener">cloud.google.com</a></td>
+                            </tr>
+                            <tr>
+                                <td>Dify</td>
+                                <td>Open-source LLM apps</td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-yes">✅</span></td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td>Free (OSS) + Cloud</td>
+                                <td><a href="https://dify.ai" target="_blank" rel="noopener">dify.ai</a></td>
+                            </tr>
+                            <tr>
+                                <td>Vellum</td>
+                                <td>AI product dev platform</td>
+                                <td><span class="comp-no">❌</span></td>
+                                <td><span class="comp-yes">✅</span></td>
+                                <td><span class="comp-partial">⚠️ Custom</span></td>
+                                <td>Tiered</td>
+                                <td><a href="https://www.vellum.ai" target="_blank" rel="noopener">vellum.ai</a></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Feature Differentiation Matrix -->
+            <div class="diff-matrix">
+                <h3 class="dm-title">Feature Differentiation Matrix</h3>
+                <div class="dm-grid">
+                    <div class="dm-card dm-card-win">
+                        <div class="dm-header">Adversarial Multi-Agent Pipeline</div>
+                        <div class="dm-pi"><span class="comp-yes">✅</span> Clerk → Registrar → Judge</div>
+                        <div class="dm-others">Others: Single-model assistants</div>
+                    </div>
+                    <div class="dm-card dm-card-win">
+                        <div class="dm-header">Human-in-the-Loop Gate</div>
+                        <div class="dm-pi"><span class="comp-yes">✅</span> Mandatory between agents</div>
+                        <div class="dm-others">Others: Optional or absent</div>
+                    </div>
+                    <div class="dm-card dm-card-win">
+                        <div class="dm-header">IRAC Reasoning Engine</div>
+                        <div class="dm-pi"><span class="comp-yes">✅</span> Built-in per issue</div>
+                        <div class="dm-others">Others: General drafting only</div>
+                    </div>
+                    <div class="dm-card dm-card-win">
+                        <div class="dm-header">Domain Marketplace</div>
+                        <div class="dm-pi"><span class="comp-yes">✅</span> Install pre-built pipelines</div>
+                        <div class="dm-others">Others: No marketplace model</div>
+                    </div>
+                    <div class="dm-card dm-card-win">
+                        <div class="dm-header">Agent SOP Transparency</div>
+                        <div class="dm-pi"><span class="comp-yes">✅</span> Full skill files documented</div>
+                        <div class="dm-others">Others: Black box systems</div>
+                    </div>
+                    <div class="dm-card dm-card-win">
+                        <div class="dm-header">Local-First / Docker</div>
+                        <div class="dm-pi"><span class="comp-yes">✅</span> Desktop client option</div>
+                        <div class="dm-others">Others: Cloud-only deployment</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Decision Guide -->
+            <div class="decision-guide">
+                <h3 class="dg-heading">Quick Decision Guide</h3>
+                <div class="dg-grid">
+                    <div class="dg-card">
+                        <div class="dg-need">Need IBC verification?</div>
+                        <div class="dg-answer">→ <strong>PageIndex</strong> <span class="dg-note">(only option)</span></div>
+                    </div>
+                    <div class="dg-card">
+                        <div class="dg-need">Need reasoning + human gates?</div>
+                        <div class="dg-answer">→ <strong>PageIndex</strong> or Harvey</div>
+                    </div>
+                    <div class="dg-card">
+                        <div class="dg-need">Need on-premise deployment?</div>
+                        <div class="dg-answer">→ <strong>PageIndex</strong> <span class="dg-note">(Docker client)</span></div>
+                    </div>
+                    <div class="dg-card">
+                        <div class="dg-need">Need custom domain pipelines?</div>
+                        <div class="dg-answer">→ <strong>PageIndex</strong> or LlamaIndex</div>
+                    </div>
+                    <div class="dg-card">
+                        <div class="dg-need">Need affordable legal AI?</div>
+                        <div class="dg-answer">→ <strong>PageIndex</strong> ($99/mo) or Spellbook</div>
+                    </div>
+                    <div class="dg-card">
+                        <div class="dg-need">Need OCR at scale?</div>
+                        <div class="dg-answer">→ Google Cloud or Azure</div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </section>
+
+    <!-- GET STARTED -->
+    <section class="get-started" id="get-started">
+        <div class="container">
+            <div class="section-header">
+                <div class="section-tag">Quick Start</div>
+                <h2>Get Started in 3 Minutes</h2>
+                <p class="section-sub">Download PageIndex. Install a domain. Process your first document.</p>
+            </div>
+            <div class="setup-grid">
+                <div class="setup-step" data-aos>
+                    <div class="ss-num">1</div>
+                    <h3>Install Docker & PageIndex</h3>
+                    <div class="code-block">
+                        <code>docker pull pageindex/client:latest
+docker run -it pageindex/client</code>
+                    </div>
+                </div>
+                <div class="setup-step" data-aos>
+                    <div class="ss-num">2</div>
+                    <h3>Install a Domain</h3>
+                    <div class="code-block">
+                        <code>pageindex domain install legal-adjudication
+# or
+pageindex domain install ibc-verification</code>
+                    </div>
+                </div>
+                <div class="setup-step" data-aos>
+                    <div class="ss-num">3</div>
+                    <h3>Upload & Process</h3>
+                    <div class="code-block">
+                        <code>pageindex case create \
+  --domain legal-adjudication \
+  --petitioner petitioner.pdf \
+  --respondent respondent.pdf</code>
+                    </div>
+                </div>
+            </div>
+            <div class="cta-section">
+                <a href="#" class="btn-primary btn-large">Start Free Trial (30 Days)</a>
+                <a href="#docs" class="btn-ghost btn-large">View Full Documentation</a>
+            </div>
+            <p class="cta-note">No credit card required. Cancel anytime. Free tier includes basic local analysis.</p>
+        </div>
+    </section>
+
+    <!-- FOOTER -->
+    <footer class="footer">
+        <div class="container">
+            <div class="footer-grid">
+                <div class="footer-brand">
+                    <div class="logo">
+                        <div class="logo-icon">
+                            <svg width="24" height="24" viewBox="0 0 32 32" fill="none">
+                                <rect width="32" height="32" rx="8" fill="#6366f1"/>
+                                <text x="16" y="22" text-anchor="middle" font-size="20" fill="white" font-weight="bold" font-family="Inter">π</text>
+                            </svg>
+                        </div>
+                        <span>PageIndex</span>
+                    </div>
+                    <p>Intelligent document processing for legal, financial, and compliance workflows.</p>
+                </div>
+                <div class="footer-col">
+                    <h4>Product</h4>
+                    <ul>
+                        <li><a href="#features">Features</a></li>
+                        <li><a href="#pricing">Pricing</a></li>
+                        <li><a href="#domains">Domains</a></li>
+                        <li><a href="#registry">Registry</a></li>
+                    </ul>
+                </div>
+                <div class="footer-col">
+                    <h4>Resources</h4>
+                    <ul>
+                        <li><a href="#docs">Documentation</a></li>
+                        <li><a href="manual/index.html">User Manual</a></li>
+                        <li><a href="#">API Reference</a></li>
+                        <li><a href="#">Blog</a></li>
+                    </ul>
+                </div>
+                <div class="footer-col">
+                    <h4>Company</h4>
+                    <ul>
+                        <li><a href="#">About</a></li>
+                        <li><a href="#">Careers</a></li>
+                        <li><a href="#">Privacy</a></li>
+                        <li><a href="#">Terms</a></li>
+                    </ul>
+                </div>
+                <div class="footer-col">
+                    <h4>Connect</h4>
+                    <ul>
+                        <li><a href="#">GitHub</a></li>
+                        <li><a href="#">Twitter</a></li>
+                        <li><a href="#">LinkedIn</a></li>
+                        <li><a href="#">Email</a></li>
+                    </ul>
+                </div>
+            </div>
+            <div class="footer-bottom">
+                <p>&copy; 2025 PageIndex. All rights reserved.</p>
+            </div>
+        </div>
+    </footer>
+
+    <script src="script.js"></script>
+</body>
+</html>

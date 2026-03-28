@@ -32,8 +32,9 @@ log = logging.getLogger(__name__)
 # Average characters per page below this threshold → treat as image-based
 _IMAGE_THRESHOLD = 8
 
-# Tesseract output below this many chars per page → try vision LLM
-_VISION_THRESHOLD = 50
+# Tesseract output below this many chars per page → try vision LLM.
+# 150 chars catches partial Tesseract reads (garbage output) not just blank pages.
+_VISION_THRESHOLD = 150
 
 # Resolution for rendering pages to images sent to the vision model.
 # 150 DPI ≈ 1275×1650 px (letter) — good text quality, ~4 image tiles on gpt-4o
@@ -161,6 +162,8 @@ def extract_pages(pdf_path: str, model: str | None = None) -> list[tuple[str, in
                 "ocrmypdf",
                 "--skip-text",       # don't re-OCR pages that already have text
                 "--optimize", "0",   # skip image optimisation — we only want text
+                "--deskew",          # straighten rotated/tilted scans
+                "--clean",           # unpaper pre-processing: remove noise, smears
                 "--output-type", "pdf",
                 pdf_path,
                 out_path,
