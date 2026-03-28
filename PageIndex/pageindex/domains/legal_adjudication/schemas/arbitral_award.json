@@ -1,0 +1,161 @@
+{
+  "document_type": "arbitral_award",
+  "domain": "legal_adjudication",
+  "version": "1.0.0",
+  "description": "Arbitral Award - Final binding decision from arbitration proceedings",
+  "structure": {
+    "award_metadata": {
+      "order": 1,
+      "required": true,
+      "description": "Metadata about the arbitration case",
+      "fields": {
+        "case_number": {
+          "type": "string",
+          "description": "Arbitration case reference number"
+        },
+        "date_of_issue": {
+          "type": "date",
+          "description": "Date the award was issued"
+        },
+        "place_of_arbitration": {
+          "type": "string",
+          "description": "Legal seat of arbitration"
+        },
+        "institution": {
+          "type": "string",
+          "description": "Arbitration institution (e.g., SIAC, ICC, LCIA)"
+        },
+        "applicable_rules": {
+          "type": "string",
+          "description": "Rules governing the arbitration (e.g., SIAC Rules 2016)"
+        },
+        "language": {
+          "type": "string",
+          "description": "Language of the award"
+        }
+      }
+    },
+    "tribunal": {
+      "order": 2,
+      "required": true,
+      "description": "Tribunal members and their appointments",
+      "fields": {
+        "role": {
+          "type": "string",
+          "enum": ["Presiding Arbitrator", "Co-Arbitrator", "Chairperson", "Alternate"],
+          "description": "Role of the arbitrator"
+        },
+        "name": {
+          "type": "string",
+          "description": "Full name of arbitrator"
+        },
+        "nationality": {
+          "type": "string",
+          "description": "Nationality of arbitrator"
+        }
+      },
+      "array_item": true
+    },
+    "parties": {
+      "order": 3,
+      "required": true,
+      "description": "Parties to the arbitration",
+      "fields": {
+        "claimant": {
+          "type": "object",
+          "fields": {
+            "name": {"type": "string", "required": true},
+            "legal_counsel": {"type": "string"},
+            "status": {"type": "string", "enum": ["Successful", "Unsuccessful", "Successful in Part"]}
+          }
+        },
+        "respondent": {
+          "type": "object",
+          "fields": {
+            "name": {"type": "string", "required": true},
+            "legal_counsel": {"type": "string"},
+            "status": {"type": "string", "enum": ["Successful", "Unsuccessful", "Successful in Part"]}
+          }
+        }
+      }
+    },
+    "dispute_summary": {
+      "order": 4,
+      "required": true,
+      "description": "Summary of the dispute and issues",
+      "fields": {
+        "nature_of_dispute": {
+          "type": "string",
+          "description": "Type of dispute (e.g., Breach of Contract)"
+        },
+        "claim_amount": {
+          "type": "object",
+          "fields": {
+            "value": {"type": "number"},
+            "currency": {"type": "string", "default": "USD"}
+          }
+        },
+        "key_issues": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "List of disputed issues"
+        }
+      }
+    },
+    "operative_part": {
+      "order": 5,
+      "required": true,
+      "description": "The actual decision and awards",
+      "fields": {
+        "final_decision": {
+          "type": "string",
+          "description": "Summary of the tribunal's decision"
+        },
+        "monetary_awards": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "fields": {
+              "type": {"type": "string", "enum": ["Principal Damages", "Pre-award Interest", "Post-award Interest", "Costs"]},
+              "amount": {"type": "number"},
+              "currency": {"type": "string", "default": "USD"}
+            }
+          }
+        },
+        "costs_allocation": {
+          "type": "object",
+          "fields": {
+            "arbitration_costs": {"type": "number"},
+            "legal_fees_ratio": {"type": "string"},
+            "currency": {"type": "string", "default": "USD"}
+          }
+        }
+      }
+    },
+    "authentication": {
+      "order": 6,
+      "required": true,
+      "description": "Authentication and finality of the award",
+      "fields": {
+        "is_signed": {"type": "boolean"},
+        "signature_method": {"type": "string", "enum": ["Handwritten", "Digital", "Digital-PKI"]},
+        "finality_status": {"type": "string", "enum": ["Final and Binding", "Subject to Appeal", " Provisional"]}
+      }
+    }
+  },
+  "pipeline": {
+    "stages": [
+      {"id": "extract_metadata", "agent": "clerk", "description": "Extract award metadata"},
+      {"id": "extract_tribunal", "agent": "analyst", "description": "Extract tribunal details"},
+      {"id": "extract_parties", "agent": "analyst", "description": "Extract party information"},
+      {"id": "extract_dispute", "agent": "issues_extractor", "description": "Extract dispute summary and issues"},
+      {"id": "extract_awards", "agent": " drafter", "description": "Extract operative part and awards"},
+      {"id": "verify_finality", "agent": "verifier", "description": "Verify authentication and finality"}
+    ],
+    "output_schema": "arbitral_award"
+  },
+  "human_review": {
+    "stages": ["extract_dispute", "extract_awards"],
+    "description": "Human review required for dispute issues and award amounts"
+  }
+}

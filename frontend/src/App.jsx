@@ -302,6 +302,14 @@ export default function App() {
   const analysisGenPollRef = useRef(null);
   const [analysisSection, setAnalysisSection] = useState('facts');
 
+  // Schema extraction state
+  const [schemaTemplates, setSchemaTemplates] = useState(null);
+  const [activeSchema, setActiveSchema] = useState(null);
+  const [schemaExtracting, setSchemaExtracting] = useState(false);
+  const [schemaExtractionResults, setSchemaExtractionResults] = useState(null);
+  const [schemaReviewOpen, setSchemaReviewOpen] = useState(false);
+  const [schemaReviewSamples, setSchemaReviewSamples] = useState([]);
+
   // Logs
   const [logs, setLogs] = useState([]);
   const [logsOpen, setLogsOpen] = useState(false);
@@ -346,7 +354,69 @@ export default function App() {
   useEffect(() => {
     fetchDomainConfig();
     fetchWorkspaces();
+    fetchSchemaTemplates();
   }, [fetchDomainConfig, fetchWorkspaces]);
+
+  // Schema template management
+  const fetchSchemaTemplates = useCallback(async () => {
+    try {
+      const res = await fetch(`${API}/api/schema/templates`);
+      if (res.ok) {
+        const data = await res.json();
+        setSchemaTemplates(data.templates || {});
+      }
+    } catch { /* ignore */ }
+  }, []);
+
+  const fetchSchemaTemplate = useCallback(async (schemaName) => {
+    try {
+      const res = await fetch(`${API}/api/schema/templates/${schemaName}`);
+      if (res.ok) {
+        setActiveSchema(await res.json());
+      }
+    } catch { /* ignore */ }
+  }, []);
+
+  const extractSchemaFromSamples = useCallback(async (samples, targetSchema = null) => {
+    setSchemaExtracting(true);
+    try {
+      const res = await fetch(`${API}/api/schema/extract`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          samples: samples,
+          target_schema: targetSchema
+        }),
+      });
+      if (res.ok) {
+        const result = await res.json();
+        setSchemaExtractionResults(result);
+        setSchemaReviewSamples(samples);
+        setSchemaReviewOpen(true);
+        return result;
+      }
+      return { success: false, errors: ['Extraction failed'] };
+    } catch (e) {
+      return { success: false, errors: [e.message] };
+    } finally {
+      setSchemaExtracting(false);
+    }
+  }, []);
+
+  const validateSchemaAgainstTemplate = useCallback(async (extractedSchema, templateName) => {
+    try {
+      const res = await fetch(`${API}/api/schema/validate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          extracted_schema: extractedSchema,
+          template_name: templateName
+        }),
+      });
+      if (res.ok) return await res.json();
+    } catch { /* ignore */ }
+    return { valid: false, differences: [], missing_fields: [], extra_fields: [] };
+  }, []);
 
   const handleCreateWorkspace = useCallback(async () => {
     if (!createWsName.trim()) return;
@@ -1231,6 +1301,58 @@ export default function App() {
                   {wsCreating ? <><span className="spinner-sm" /> Creating…</> : `Create ${wsLabel}`}
                 </button>
                 <button className="modal-btn-cancel" onClick={() => setCreateWsOpen(false)}>Cancel</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Schema extraction modal */}
+        {schemaReviewOpen && (
+          <div className="modal-backdrop" onClick={() => { setSchemaReviewOpen(false); setSchemaExtractionResults(null); }}>
+            <div className="modal modal-lg" onClick={e => e.stopPropagation()}>
+              <div className="modal-header">
+                <span className="modal-title">Schema Extraction Result</span>
+                <button className="modal-close" onClick={() => { setSchemaReviewOpen(false); setSchemaExtractionResults(null); }}>✕</button>
+              </div>
+              <div className="modal-body">
+                {schemaExtractionResults?.success ? (
+                  <div className="schema-review-content">
+                    <div className="schema-summary">
+                      <span className="schema-status success">Extraction Successful</span>
+                      <span className="schema-confidence">Confidence: {(schemaExtractionResults.schema?.confidence || 0) * 100}%</span>
+                    </div>
+                    <pre className="schema-json">{JSON.stringify(schemaExtractionResults.schema, null, 2)}</pre>
+                    {schemaExtractionResults.warnings?.length > 0 && (
+                      <div className="schema-warnings">
+                        <strong>Warnings:</strong>
+                        <ul>
+                          {schemaExtractionResults.warnings.map((w, i) => <li key={i}>{w}</li>)}
+                        </ul>
+                      </div>
+                    )}
+                    {schemaExtractionResults.errors?.length > 0 && (
+                      <div className="schema-errors">
+                        <strong>Errors:</strong>
+                        <ul>
+                          {schemaExtractionResults.errors.map((e, i) => <li key={i}>{e}</li>)}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="schema-error">
+                    <strong>Error:</strong>
+                    {schemaExtractionResults?.errors?.join(', ') || 'Unknown error'}
+                  </div>
+                )}
+              </div>
+              <div className="modal-actions">
+                <button className="modal-btn-primary" onClick={() => { setSchemaReviewOpen(false); }}>
+                  Confirm Schema
+                </button>
+                <button className="modal-btn-secondary" onClick={() => { setSchemaReviewOpen(false); }}>
+                  Start Over
+                </button>
               </div>
             </div>
           </div>

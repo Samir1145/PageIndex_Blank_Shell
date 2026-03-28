@@ -19,6 +19,11 @@ from flask_cors import CORS
 from pageindex import page_index_main
 from pageindex.utils import ConfigLoader, get_page_tokens
 from pageindex.agents import run_note_builder
+from pageindex.domains.legal_adjudication.agents.schema_extractor import (
+    load_default_schema,
+    load_all_schemas,
+    run_schema_extractor,
+)
 import db
 
 # Load .env from the same directory as this file
@@ -1346,6 +1351,164 @@ def process_pdf_legacy():
         return jsonify({'error': str(e)}), 500
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+# ---------------------------------------------------------------------------
+# Schema API - Schema Extraction and Management
+# ---------------------------------------------------------------------------
+
+@app.route('/api/schema/templates', methods=['GET'])
+def list_schema_templates():
+    """List all available schema templates."""
+    try:
+        schemas = load_all_schemas()
+        return jsonify({
+            'templates': schemas,
+            'count': len(schemas)
+        })
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/schema/templates/<schema_name>', methods=['GET'])
+def get_schema_template(schema_name):
+    """Get a specific schema template."""
+    try:
+        schema = load_default_schema(schema_name)
+        if not schema:
+            return jsonify({'error': 'Schema not found'}), 404
+        return jsonify(schema)
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/schema/extract', methods=['POST'])
+def extract_schema():
+    """
+    Extract schema from PDF samples.
+
+    Request body:
+    {
+        "samples": [{"path": "/path/to/sample1.pdf"}, {"path": "/path/to/sample2.pdf"}],
+        "target_schema": "arbitral_award",  // optional
+        "grobid_url": "http://localhost:8070"  // optional
+    }
+
+    Response:
+    {
+        "success": true,
+        "schema": {...},
+        "warnings": [],
+        "errors": []
+    }
+    """
+    try:
+        data = request.get_json(force=True) or {}
+
+        samples = data.get('samples', [])
+        if not samples:
+            return jsonify({'error': 'samples array is required'}), 400
+
+        target_schema = data.get('target_schema')
+        grobid_url = data.get('grobid_url')
+
+        # Convert sample paths to proper format
+        sample_dicts = []
+        for s in samples:
+            if isinstance(s, str):
+                sample_dicts.append({'path': s})
+            elif isinstance(s, dict):
+                sample_dicts.append(s)
+
+        # Run extraction
+        result = run_schema_extractor(
+            model='claude-sonnet-4-6',
+            samples=sample_dicts,
+            target_schema=target_schema,
+            grobid_server_url=grobid_url
+        )
+
+        response = {
+            'success': result.success,
+            'warnings': result.warnings,
+            'errors': result.errors
+        }
+
+        if result.success and result.schema:
+            response['schema'] = result.schema.model_dump()
+
+        return jsonify(response)
+
+    except Exception as e:
+        return jsonify({'success': False, 'errors': [str(e)]}), 500
+
+
+@app.route('/api/schema/validate', methods=['POST'])
+def validate_schema():
+    """
+    Validate an extracted schema against a template.
+
+    Request body:
+    {
+        "extracted_schema": {...},
+        "template_name": "arbitral_award"
+    }
+
+    Response:
+    {
+        "valid": true,
+        "differences": [...],
+        "missing_fields": [...],
+        "extra_fields": [...]
+    }
+    """
+    try:
+        data = request.get_json(force=True) or {}
+
+        extracted = data.get('extracted_schema', {})
+        template_name = data.get('template_name')
+
+        if not template_name:
+            return jsonify({'error': 'template_name is required'}), 400
+
+        template = load_default_schema(template_name)
+        if not template:
+            return jsonify({'error': 'Template not found'}), 404
+
+        # Compare schemas
+        differences = []
+        missing_fields = []
+        extra_fields = []
+
+        template_structure = template.get('structure', {})
+        extracted_structure = extracted.get('structure', {})
+
+        # Check for missing/extra sections
+        for section in template_structure:
+            if section not in extracted_structure:
+                missing_fields.append({
+                    'section': section,
+                    'type': 'missing_section'
+                })
+
+        for section in extracted_structure:
+            if section not in template_structure:
+                extra_fields.append({
+                    'section': section,
+                    'type': 'extra_section'
+                })
+
+        valid = len(missing_fields) == 0 and len(extra_fields) == 0
+
+        return jsonify({
+            'valid': valid,
+            'differences': differences,
+            'missing_fields': missing_fields,
+            'extra_fields': extra_fields
+        })
+
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
 
 
 # ---------------------------------------------------------------------------

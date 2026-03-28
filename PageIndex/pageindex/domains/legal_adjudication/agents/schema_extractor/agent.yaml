@@ -1,0 +1,33 @@
+name: Schema Extractor Agent
+stage: 0
+description: >
+  Analyzes sample PDF documents and extracts the JSON schema structure
+  that represents the document type. Uses a two-phase approach:
+  1. Grobid pre-processing - Extracts basic structure (sections, headers)
+  2. LLM analysis - Maps Grobid output to target JSON schema
+
+model_tier: balanced      # sonnet-4-6 - good reasoning over Grobid output
+temperature: 0            # Deterministic schema extraction
+
+chains_to: Human Review   # Results go to human for confirmation
+
+input:
+  samples: List[Dict[str, Any]] - PDF sample paths to analyze
+  target_schema: Optional[str] - Name of target schema (e.g., 'arbitral_award')
+  grobid_url: Optional[str] - Custom Grobid server URL
+
+output: SchemaExtractionResult
+output_schema: schema.py
+
+special_behaviour:
+  - Uses Grobid for initial PDF parsing
+  - Falls back to default schema if extraction fails
+  - Returns confidence scores for each extracted field
+  - Cross-references multiple samples for consistency
+
+files:
+  system_prompt: skills.md
+  task_prompt: task.md
+  schema: schema.py
+  code: agent.py
+  grobid_client: grobid_client.py
