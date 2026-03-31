@@ -32,7 +32,7 @@ def count_tokens(text, model=None):
 
 
 def llm_completion(model, prompt, chat_history=None, return_finish_reason=False):
-    max_retries = 10
+    max_retries = 3
     messages = list(chat_history) + [{"role": "user", "content": prompt}] if chat_history else [{"role": "user", "content": prompt}]
     for i in range(max_retries):
         try:
@@ -59,25 +59,41 @@ def llm_completion(model, prompt, chat_history=None, return_finish_reason=False)
 
 
 
+# Limit concurrent async LLM calls to avoid overwhelming Ollama.
+# We use a weakref-keyed approach: the semaphore lives only as long as the loop
+# does, avoiding the Python id() reuse hazard (where a new loop can get the
+# same integer id as a previously-closed one, returning a stale semaphore).
+import weakref as _weakref
+_LLM_SEMAPHORES: "_weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = _weakref.WeakKeyDictionary()
+
+def _get_llm_semaphore() -> asyncio.Semaphore:
+    loop = asyncio.get_running_loop()
+    sem = _LLM_SEMAPHORES.get(loop)
+    if sem is None:
+        sem = asyncio.Semaphore(3)
+        _LLM_SEMAPHORES[loop] = sem
+    return sem
+
 async def llm_acompletion(model, prompt):
-    max_retries = 10
+    max_retries = 3
     messages = [{"role": "user", "content": prompt}]
-    for i in range(max_retries):
-        try:
-            response = await litellm.acompletion(
-                model=model,
-                messages=messages,
-                temperature=0,
-            )
-            return response.choices[0].message.content
-        except Exception as e:
-            print('************* Retrying *************')
-            logging.error(f"Error: {e}")
-            if i < max_retries - 1:
-                await asyncio.sleep(1)
-            else:
-                logging.error('Max retries reached for prompt: ' + prompt)
-                return ""
+    async with _get_llm_semaphore():
+        for i in range(max_retries):
+            try:
+                response = await litellm.acompletion(
+                    model=model,
+                    messages=messages,
+                    temperature=0,
+                )
+                return response.choices[0].message.content
+            except Exception as e:
+                print('************* Retrying *************')
+                logging.error(f"Error: {e}")
+                if i < max_retries - 1:
+                    await asyncio.sleep(2)
+                else:
+                    logging.error('Max retries reached for prompt: ' + prompt)
+                    return ""
             
             
 def get_json_content(response):
@@ -117,8 +133,9 @@ def extract_json(content):
         logging.error(f"Failed to extract JSON: {e}")
         # Try to clean up the content further if initial parsing fails
         try:
-            # Remove any trailing commas before closing brackets/braces
-            json_content = json_content.replace(',]', ']').replace(',}', '}')
+            import re
+            # Remove trailing commas before closing brackets/braces (handles whitespace variants)
+            json_content = re.sub(r',\s*([}\]])', r'\1', json_content)
             return json.loads(json_content)
         except:
             logging.error("Failed to parse JSON even after cleanup")
@@ -955,86 +972,73 @@ def add_node_text_with_labels(node, pdf_pages):
 # Structured node analysis models
 # ---------------------------------------------------------------------------
 
-class CitationRef(BaseModel):
-    citation: str = Field(description="Citation exactly as written in the text")
-    type: Literal['case', 'statute', 'rule', 'other'] = Field(default='other')
-    context: Optional[str] = Field(default=None, description="One sentence on how this citation is used")
-
-
-class TimelineEvent(BaseModel):
-    date: str = Field(description="Date or time reference, as written or ISO format")
-    event: str = Field(description="What happened on this date")
-
-
 class NodeAnalysis(BaseModel):
-    """Rich structured analysis of one tree node — replaces plain text summary."""
+    """Flat structured analysis of one tree node — all fields are scalars or list[str] for small-model compatibility."""
     summary: str = Field(description="2-3 sentence neutral description of what this section covers")
     key_facts: list[str] = Field(
         default_factory=list,
-        description="Discrete, atomic factual claims made in this section. Each item is one self-contained sentence."
+        description="Discrete factual claims, one per item."
     )
-    citations: list[CitationRef] = Field(
+    citations: list[str] = Field(
         default_factory=list,
-        description="All statutes, rules, and case citations referenced in this section"
+        description="Every statute, rule, or case citation mentioned, exactly as written. E.g. ['Section 29A', 'IBC 2016']"
     )
     section_type: Literal['facts', 'argument', 'prayer', 'evidence', 'procedural_history', 'background', 'exhibit', 'other'] = Field(
         default='other',
-        description="The functional role of this section in the document"
+        description="Functional role of this section."
     )
     importance_score: int = Field(
         default=5,
         ge=0, le=10,
-        description="0-10: how central is this section to the core legal dispute (10 = most important)"
+        description="0-10: how central is this section to the core dispute."
     )
-    timeline_events: list[TimelineEvent] = Field(
+    timeline_events: list[str] = Field(
         default_factory=list,
-        description="Specific dated events mentioned in this section"
+        description="Dated events, each as a single string: 'DATE: event'. E.g. ['2019-01-01: NCLT approved plan']"
     )
-
-
-_async_instructor_client = instructor.from_litellm(litellm.acompletion)
 
 
 async def generate_node_analysis(node, model: str | None = None) -> NodeAnalysis:
-    """Generate rich structured analysis for one tree node using Instructor."""
+    """Generate flat structured analysis for one tree node using Instructor."""
     text = node.get('text', '').strip()
     title = node.get('title', 'Untitled Section')
     model = model or 'gpt-4o-mini'
 
-    prompt = f"""You are a senior legal analyst. Analyse the following section of a legal document.
+    prompt = f"""Analyse this document section and return JSON only.
 
-Section Title: {title}
+Title: {title}
 
-Section Text:
+Text:
 {text[:12000]}
 
-Extract the following:
-- summary: 2-3 neutral sentences describing what this section covers
-- key_facts: list of discrete, atomic factual claims (each a standalone sentence). Leave empty if none.
-- citations: every statute, rule, or case citation mentioned (exactly as written). Leave empty if none.
-- section_type: classify as one of: facts / argument / prayer / evidence / procedural_history / background / exhibit / other
-- importance_score: 0-10 integer — how central is this section to the core legal dispute (10 = critical)
-- timeline_events: specific dated events mentioned. Leave empty if none.
+Return a JSON object with these fields:
+- summary: string, 2-3 sentences describing what this section covers
+- key_facts: array of strings, one factual claim per item (empty array if none)
+- citations: array of strings, each citation exactly as written e.g. "Section 29A" (empty array if none)
+- section_type: one of: facts, argument, prayer, evidence, procedural_history, background, exhibit, other
+- importance_score: integer 0-10 (10 = most critical to the dispute)
+- timeline_events: array of strings, each as "DATE: event description" (empty array if none)"""
 
-Return JSON matching the schema exactly."""
-
+    # Create the instructor client inline so it is always bound to the current
+    # running event loop (module-level clients can outlive loops and cause hangs).
+    client = instructor.from_litellm(litellm.acompletion)
     try:
-        result = await _async_instructor_client.chat.completions.create(
-            model=model,
-            messages=[{"role": "user", "content": prompt}],
-            response_model=NodeAnalysis,
-            temperature=0,
-            max_retries=3,
-        )
+        async with _get_llm_semaphore():
+            result = await client.chat.completions.create(
+                model=model,
+                messages=[{"role": "user", "content": prompt}],
+                response_model=NodeAnalysis,
+                temperature=0,
+                max_retries=2,
+            )
         return result
     except Exception as exc:
         logging.warning(
             "generate_node_analysis failed for node %r — falling back to plain summary | %s",
             title, exc,
         )
-        # Graceful degradation: run plain summary call and return minimal NodeAnalysis
         try:
-            plain = await llm_acompletion(model, f"Summarise this legal document section in 2-3 sentences.\n\nTitle: {title}\n\nText:\n{text[:8000]}")
+            plain = await llm_acompletion(model, f"Summarise this document section in 2-3 sentences.\n\nTitle: {title}\n\nText:\n{text[:8000]}")
         except Exception:
             plain = ""
         return NodeAnalysis(
@@ -1051,15 +1055,18 @@ async def generate_summaries_for_structure(structure, model=None):
     """Run NodeAnalysis on every node in parallel and store all fields on each node dict."""
     nodes = structure_to_list(structure)
     tasks = [generate_node_analysis(node, model=model) for node in nodes]
-    analyses = await asyncio.gather(*tasks)
+    analyses = await asyncio.gather(*tasks, return_exceptions=True)
 
     for node, analysis in zip(nodes, analyses):
+        if isinstance(analysis, BaseException):
+            logging.warning("generate_node_analysis raised for node %r: %s", node.get('title'), analysis)
+            analysis = NodeAnalysis(summary=f"Section: {node.get('title', '')}", key_facts=[], citations=[], section_type='other', importance_score=5, timeline_events=[])
         node['summary']          = analysis.summary
         node['key_facts']        = analysis.key_facts
-        node['citations']        = [c.model_dump() for c in analysis.citations]
+        node['citations']        = analysis.citations
         node['section_type']     = analysis.section_type
         node['importance_score'] = analysis.importance_score
-        node['timeline_events']  = [e.model_dump() for e in analysis.timeline_events]
+        node['timeline_events']  = analysis.timeline_events
     return structure
 
 

@@ -40,8 +40,8 @@ from pageindex.domains.legal_adjudication.grobid_client import GrobidClient, Gro
 
 logger = logging.getLogger(__name__)
 
-# Load default schemas from disk
-SCHEMAS_DIR = Path(__file__).parent.parent / "schemas"
+# Load default schemas from disk - look in the new location first
+SCHEMAS_DIR = Path(__file__).parent.parent.parent / "schemas"
 
 
 def load_default_schema(schema_name: str) -> Optional[Dict]:

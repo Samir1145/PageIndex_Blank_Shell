@@ -1,0 +1,46 @@
+version: '3.8'
+
+services:
+  grobid:
+    image: lfoppiano/grobid:0.8.2
+    container_name: pageindex-grobid
+    ports:
+      - "8070:8070"
+    volumes:
+      - grobid_home:/home/grobid/.grobid
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8070/api/isalive"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: pageindex-app
+    ports:
+      - "8000:8000"
+    environment:
+      - OLLAMA_API_BASE=http://host.docker.internal:11434
+      - GROBID_URL=http://grobid:8070
+      - DATABASE_PATH=/app/data/database.db
+    volumes:
+      - ./uploads:/app/uploads
+      - ./results:/app/results
+      - app_data:/app/data
+    restart: unless-stopped
+    depends_on:
+      grobid:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+volumes:
+  grobid_home:
+  app_data:

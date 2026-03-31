@@ -1,0 +1,262 @@
+{
+  "document_type": "contract",
+  "domain": "legal_adjudication",
+  "version": "1.0.0",
+  "description": "Contract - Binding agreement between parties",
+  "structure": {
+    "contract_metadata": {
+      "order": 1,
+      "required": true,
+      "description": "Metadata about the contract",
+      "fields": {
+        "contract_title": {
+          "type": "string",
+          "description": "Title of the contract"
+        },
+        "contract_type": {
+          "type": "string",
+          "enum": ["Service", "Employment", "Lease", "Sale", "Partnership", "NDA", "Other"],
+          "description": "Type of contract"
+        },
+        "execution_date": {
+          "type": "date",
+          "description": "Date of execution"
+        },
+        "effective_date": {
+          "type": "date",
+          "description": "Effective date"
+        },
+        "term_years": {
+          "type": "number",
+          "description": "Duration in years"
+        },
+        "governing_law": {
+          "type": "string",
+          "description": "Governing jurisdiction"
+        },
+        "jurisdiction": {
+          "type": "string",
+          "description": "Dispute jurisdiction"
+        }
+      }
+    },
+    "parties": {
+      "order": 2,
+      "required": true,
+      "description": "Parties to the contract",
+      "fields": {
+        "party_a": {
+          "type": "object",
+          "fields": {
+            "name": {"type": "string", "required": true},
+            "type": {"type": "string", "enum": ["Individual", "Company", " Partnership", "Government"]},
+            "address": {"type": "string"},
+            "representative": {"type": "string"},
+            "capacity": {"type": "string"}
+          }
+        },
+        "party_b": {
+          "type": "object",
+          "fields": {
+            "name": {"type": "string", "required": true},
+            "type": {"type": "string", "enum": ["Individual", "Company", " Partnership", "Government"]},
+            "address": {"type": "string"},
+            "representative": {"type": "string"},
+            "capacity": {"type": "string"}
+          }
+        }
+      }
+    },
+    "recitals": {
+      "order": 3,
+      "required": true,
+      "description": "Recitals/whereases clause",
+      "fields": {
+        "background": {
+          "type": "string",
+          "description": "Background context"
+        },
+        "consideration": {
+          "type": "string",
+          "description": "Consideration details"
+        }
+      }
+    },
+    "terms": {
+      "order": 4,
+      "required": true,
+      "description": "Contract terms and conditions",
+      "fields": {
+        "scope_of_work": {
+          "type": "string",
+          "description": "Description of services/promise"
+        },
+        "consideration_amount": {
+          "type": "object",
+          "fields": {
+            "value": {"type": "number"},
+            "currency": {"type": "string", "default": "INR"},
+            "payment_terms": {"type": "string"}
+          }
+        },
+        "performance_timeline": {
+          "type": "object",
+          "fields": {
+            "start_date": {"type": "date"},
+            "end_date": {"type": "date"},
+            "milestones": {
+              "type": "array",
+              "items": {"type": "object", "fields": {"name": {"type": "string"}, "date": {"type": "date"}}}
+            }
+          }
+        },
+        "warranties": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "representations": {
+          "type": "array",
+          "items": {"type": "string"}
+        }
+      }
+    },
+    "obligations": {
+      "order": 5,
+      "required": true,
+      "description": "Party obligations",
+      "fields": {
+        "party_a_obligations": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "party_b_obligations": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "common_obligations": {
+          "type": "array",
+          "items": {"type": "string"}
+        }
+      }
+    },
+    "terminations": {
+      "order": 6,
+      "required": true,
+      "description": "Termination clauses",
+      "fields": {
+        "termination_events": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "notice_period": {
+          "type": "string",
+          "description": "Notice required for termination"
+        },
+        "survival_clauses": {
+          "type": "array",
+          "items": {"type": "string"}
+        }
+      }
+    },
+    "confidentiality": {
+      "order": 7,
+      "required": true,
+      "description": "Confidentiality provisions",
+      "fields": {
+        "confidential_info_definition": {
+          "type": "string",
+          "description": "Definition of confidential information"
+        },
+        "duration": {
+          "type": "string",
+          "description": "Confidentiality period"
+        },
+        "exceptions": {
+          "type": "array",
+          "items": {"type": "string"}
+        }
+      }
+    },
+    "dispute_resolution": {
+      "order": 8,
+      "required": true,
+      "description": "Dispute resolution mechanism",
+      "fields": {
+        "negotiation": {
+          "type": "object",
+          "fields": {
+            "period": {"type": "string"},
+            "method": {"type": "string"}
+          }
+        },
+        "mediation": {
+          "type": "object",
+          "fields": {
+            "required": {"type": "boolean"},
+            "institution": {"type": "string"},
+            "rules": {"type": "string"}
+          }
+        },
+        "arbitration": {
+          "type": "object",
+          "fields": {
+            "required": {"type": "boolean"},
+            "seat": {"type": "string"},
+            "rules": {"type": "string"},
+            "amount_in_dispute_limit": {"type": "number"}
+          }
+        },
+        "court Jurisdiction": {
+          "type": "string",
+          "description": "Court with jurisdiction"
+        }
+      }
+    },
+    "general": {
+      "order": 9,
+      "required": true,
+      "description": "General clauses",
+      "fields": {
+        "entire_agreement": {
+          "type": "string",
+          "description": "Entire agreement clause"
+        },
+        "amendments": {
+          "type": "string",
+          "description": "Amendment procedure"
+        },
+        "assignments": {
+          "type": "string",
+          "description": "Assignment clause"
+        },
+        "notices": {
+          "type": "string",
+          "description": "Notice procedure"
+        },
+        "waiver": {
+          "type": "string",
+          "description": "Waiver clause"
+        },
+        "severability": {
+          "type": "string",
+          "description": "Severability clause"
+        }
+      }
+    }
+  },
+  "pipeline": {
+    "stages": [
+      {"id": "extract_metadata", "agent": "clerk", "description": "Extract contract metadata"},
+      {"id": "extract_parties", "agent": "analyst", "description": "Extract party details"},
+      {"id": "extract_terms", "agent": "issues_extractor", "description": "Extract key terms"},
+      {"id": "extract_obligations", "agent": "analyst", "description": "Extract obligations"},
+      {"id": "extract_dispute", "agent": "drafter", "description": "Extract dispute terms"},
+      {"id": "review_compliance", "agent": "verifier", "description": "Review legal compliance"}
+    ],
+    "output_schema": "contract"
+  },
+  "human_review": {
+    "stages": ["extract_terms", "extract_dispute"],
+    "description": "Human review required for key terms and dispute resolution"
+  }
+}

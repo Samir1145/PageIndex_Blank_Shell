@@ -1,0 +1,202 @@
+{
+  "document_type": "legal_notice",
+  "domain": "legal_adjudication",
+  "version": "1.0.0",
+  "description": "Legal Notice - Formal notice sent before initiating legal proceedings",
+  "structure": {
+    "notice_metadata": {
+      "order": 1,
+      "required": true,
+      "description": "Metadata about the notice",
+      "fields": {
+        "notice_type": {
+          "type": "string",
+          "enum": ["Demand Notice", "Terminate Notice", "Breach Notice", "Cease & Desist", "Pre-litigation", "Other"],
+          "description": "Type of legal notice"
+        },
+        "notice_date": {
+          "type": "date",
+          "description": "Date of notice"
+        },
+        "notice_number": {
+          "type": "string",
+          "description": "Notice reference number"
+        },
+        "preparing_lawyer": {
+          "type": "string",
+          "description": "Lawyer who prepared the notice"
+        },
+        "law_firm": {
+          "type": "string",
+          "description": "Law firm name"
+        },
+        "notice_address": {
+          "type": "string",
+          "description": "Address for response"
+        }
+      }
+    },
+    "sender": {
+      "order": 2,
+      "required": true,
+      "description": "Notice sender information",
+      "fields": {
+        "name": {
+          "type": "string",
+          "description": "Sender name"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["Individual", "Company", " Partnership", "HUF", "Trust"],
+          "description": "Sender type"
+        },
+        "address": {
+          "type": "string",
+          "description": "Sender address"
+        },
+        "contact": {
+          "type": "string",
+          "description": "Contact information"
+        }
+      }
+    },
+    "recipient": {
+      "order": 3,
+      "required": true,
+      "description": "Notice recipient information",
+      "fields": {
+        "name": {
+          "type": "string",
+          "description": "Recipient name"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["Individual", "Company", " Partnership", "HUF", "Trust"],
+          "description": "Recipient type"
+        },
+        "address": {
+          "type": "string",
+          "description": "Recipient address"
+        },
+        "email": {
+          "type": "string",
+          "description": "Email ID"
+        },
+        "phone": {
+          "type": "string",
+          "description": "Phone number"
+        }
+      }
+    },
+    "factual_background": {
+      "order": 4,
+      "required": true,
+      "description": "Background facts leading to notice",
+      "fields": {
+        "sequence_of_events": {
+          "type": "string",
+          "description": "Chronology of events"
+        },
+        "date_of_incident": {
+          "type": "date",
+          "description": "Key incident date"
+        },
+        "amount_claimed": {
+          "type": "object",
+          "fields": {
+            "value": {"type": "number"},
+            "currency": {"type": "string", "default": "INR"},
+            "breakdown": {"type": "string"}
+          }
+        }
+      }
+    },
+    "legal_grounds": {
+      "order": 5,
+      "required": true,
+      "description": "Legal basis for the notice",
+      "fields": {
+        "applicable_laws": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "Relevant laws and statutes"
+        },
+        "contractual_breach": {
+          "type": "string",
+          "description": "Specific breach Alleged"
+        },
+        "prior_notices": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "Previous notices sent"
+        }
+      }
+    },
+    "demands": {
+      "order": 6,
+      "required": true,
+      "description": "Demands made in the notice",
+      "fields": {
+        "monetary_demand": {
+          "type": "object",
+          "fields": {
+            "amount": {"type": "number"},
+            "currency": {"type": "string", "default": "INR"},
+            "components": {
+              "type": "array",
+              "items": {"type": "string"}
+            }
+          }
+        },
+        "performance_demand": {
+          "type": "string",
+          "description": "Specific action required"
+        },
+        "deadline": {
+          "type": "date",
+          "description": "Response deadline"
+        }
+      }
+    },
+    "warnings": {
+      "order": 7,
+      "required": true,
+      "description": "Consequences of non-compliance",
+      "fields": {
+        "legal_action": {
+          "type": "string",
+          "description": "Intended legal action"
+        },
+        "costs_claimed": {
+          "type": "object",
+          "fields": {
+            "amount": {"type": "number"},
+            "currency": {"type": "string", "default": "INR"}
+          }
+        },
+        "interest_claimed": {
+          "type": "object",
+          "fields": {
+            "rate": {"type": "string"},
+            "type": {"type": "string", "enum": ["Simple", "Compound"]}
+          }
+        }
+      }
+    }
+  },
+  "pipeline": {
+    "stages": [
+      {"id": "extract_metadata", "agent": "clerk", "description": "Extract notice metadata"},
+      {"id": "extract_sender", "agent": "analyst", "description": "Extract sender details"},
+      {"id": "extract_recipient", "agent": "analyst", "description": "Extract recipient details"},
+      {"id": "extract_background", "agent": "issues_extractor", "description": "Extract factual background"},
+      {"id": "extract_demands", "agent": "drafter", "description": "Extract demands"},
+      {"id": "verify_legal_basis", "agent": "verifier", "description": "Verify legal grounds"}
+    ],
+    "output_schema": "legal_notice"
+  },
+  "human_review": {
+    "stages": ["extract_demands", "extract_warnings"],
+    "description": "Human review required for demands and warnings"
+  }
+}

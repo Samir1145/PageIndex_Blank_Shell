@@ -73,23 +73,22 @@ async def check_title_appearance_in_start_concurrent(structure, page_list, model
 def toc_detector_single_page(content, model=None):
     prompt = load_prompt("toc_detector_single_page", content=content)
     response = llm_completion(model=model, prompt=prompt)
-    # print('response', response)
-    json_content = extract_json(response)    
-    return json_content['toc_detected']
+    json_content = extract_json(response)
+    return json_content.get('toc_detected', 'no')
 
 
 def check_if_toc_extraction_is_complete(content, toc, model=None):
     prompt = load_prompt("check_toc_extraction_complete", content=content, toc=toc)
     response = llm_completion(model=model, prompt=prompt)
     json_content = extract_json(response)
-    return json_content['completed']
+    return json_content.get('completed', 'no')
 
 
 def check_if_toc_transformation_is_complete(content, toc, model=None):
     prompt = load_prompt("check_toc_transformation_complete", content=content, toc=toc)
     response = llm_completion(model=model, prompt=prompt)
     json_content = extract_json(response)
-    return json_content['completed']
+    return json_content.get('completed', 'no')
 
 def extract_toc_content(content, model=None):
     prompt = load_prompt("extract_toc_content", content=content)
@@ -132,7 +131,7 @@ def detect_page_index(toc_content, model=None):
     prompt = load_prompt("detect_page_index", toc_content=toc_content)
     response = llm_completion(model=model, prompt=prompt)
     json_content = extract_json(response)
-    return json_content['page_index_given_in_toc']
+    return json_content.get('page_index_given_in_toc', 'no')
 
 def toc_extractor(page_list, toc_page_list, model):
     def transform_dots_to_colon(text):
@@ -556,8 +555,8 @@ async def single_toc_item_index_fixer(section_title, content, model=None):
 
     prompt = toc_extractor_prompt + '\nSection Title:\n' + str(section_title) + '\nDocument pages:\n' + content
     response = await llm_acompletion(model=model, prompt=prompt)
-    json_content = extract_json(response)    
-    return convert_physical_index_to_int(json_content['physical_index'])
+    json_content = extract_json(response)
+    return convert_physical_index_to_int(json_content.get('physical_index', 0))
 
 
 
@@ -738,12 +737,16 @@ async def verify_toc(page_list, list_result, start_index=1, N=None, model=None):
         check_title_appearance(item, page_list, start_index, model)
         for item in indexed_sample_list
     ]
-    results = await asyncio.gather(*tasks)
-    
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+
     # Process results
     correct_count = 0
     incorrect_results = []
     for result in results:
+        if isinstance(result, BaseException):
+            # treat failed checks as incorrect so the item gets re-verified
+            incorrect_results.append({'answer': 'no'})
+            continue
         if result['answer'] == 'yes':
             correct_count += 1
         else:
@@ -826,7 +829,10 @@ async def process_large_node_recursively(node, page_list, opt=None, logger=None)
             process_large_node_recursively(child_node, page_list, opt, logger=logger)
             for child_node in node['nodes']
         ]
-        await asyncio.gather(*tasks)
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+        for i, r in enumerate(results):
+            if isinstance(r, BaseException):
+                logging.warning("process_large_node_recursively failed for child %d: %s", i, r)
     
     return node
 
@@ -862,7 +868,10 @@ async def tree_parser(page_list, opt, doc=None, logger=None):
         process_large_node_recursively(node, page_list, opt, logger=logger)
         for node in toc_tree
     ]
-    await asyncio.gather(*tasks)
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+    for i, r in enumerate(results):
+        if isinstance(r, BaseException):
+            logging.warning("tree_parser: process_large_node_recursively failed for top-level node %d: %s", i, r)
     
     return toc_tree
 

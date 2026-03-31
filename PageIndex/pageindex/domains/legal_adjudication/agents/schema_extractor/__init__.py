@@ -9,7 +9,6 @@ from .agent import (
     run_schema_extractor_agent,
     load_default_schema,
     load_all_schemas,
-    process_pdf_with_grobid,
 )
 
 from .schema import (

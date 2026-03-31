@@ -168,6 +168,26 @@ CREATE INDEX IF NOT EXISTS idx_workspace_docs_ws  ON workspace_documents(workspa
 CREATE INDEX IF NOT EXISTS idx_workspace_docs_doc ON workspace_documents(doc_id);
 
 -- ============================================================
+-- GROBID Annotations (4th panel - slide-in when content panel collapsed)
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS grobid_annotations (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_id      INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    type        TEXT NOT NULL,
+    text        TEXT NOT NULL,
+    page        INTEGER NOT NULL,
+    x           REAL NOT NULL,
+    y           REAL NOT NULL,
+    w           REAL NOT NULL,
+    h           REAL NOT NULL,
+    created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_grobid_annotations_doc ON grobid_annotations(doc_id);
+CREATE INDEX IF NOT EXISTS idx_grobid_annotations_type ON grobid_annotations(type);
+
+-- ============================================================
 -- Resolution Plan Verification Platform (Phase 1)
 -- ============================================================
 
@@ -394,6 +414,41 @@ _MIGRATIONS = [
     reasoning            TEXT,
     updated_at           TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 )""",
+    # GROBID Annotations table
+    """CREATE TABLE IF NOT EXISTS grobid_annotations (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_id      INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    type        TEXT NOT NULL,
+    text        TEXT NOT NULL,
+    page        INTEGER NOT NULL,
+    x           REAL NOT NULL,
+    y           REAL NOT NULL,
+    w           REAL NOT NULL,
+    h           REAL NOT NULL,
+    created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+)""",
+    "CREATE INDEX IF NOT EXISTS idx_grobid_annotations_doc ON grobid_annotations(doc_id)",
+    "CREATE INDEX IF NOT EXISTS idx_grobid_annotations_type ON grobid_annotations(type)",
+    # Notes on Grobid annotations
+    "ALTER TABLE grobid_annotations ADD COLUMN note TEXT NOT NULL DEFAULT ''",
+    # Raw TEI XML stored against the document
+    "ALTER TABLE documents ADD COLUMN grobid_tei_xml TEXT",
+    # Grobid sections (replaces annotation-based view)
+    """CREATE TABLE IF NOT EXISTS grobid_sections (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_id      INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    title       TEXT NOT NULL DEFAULT '',
+    body_text   TEXT NOT NULL DEFAULT '',
+    page        INTEGER NOT NULL DEFAULT 0,
+    x           REAL NOT NULL DEFAULT 0,
+    y           REAL NOT NULL DEFAULT 0,
+    w           REAL NOT NULL DEFAULT 0,
+    h           REAL NOT NULL DEFAULT 0,
+    level       INTEGER NOT NULL DEFAULT 0,
+    note        TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+)""",
+    "CREATE INDEX IF NOT EXISTS idx_grobid_sections_doc ON grobid_sections(doc_id)",
 ]
 
 
@@ -1542,6 +1597,140 @@ def get_document_workspaces(doc_id: int) -> list[dict]:
             (doc_id,)
         ).fetchall()
         return [dict(r) for r in rows]
+
+
+# ---------------------------------------------------------------------------
+# GROBID Annotations CRUD
+# ---------------------------------------------------------------------------
+
+def create_grobid_annotation(doc_id: int, type: str, text: str, page: int,
+                            x: float, y: float, w: float, h: float) -> int:
+    """Create a GROBID annotation and return its ID."""
+    with get_db() as conn:
+        cursor = conn.execute(
+            """INSERT INTO grobid_annotations (doc_id, type, text, page, x, y, w, h)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            (doc_id, type, text, page, x, y, w, h)
+        )
+        return cursor.lastrowid
+
+
+def get_grobid_annotations(doc_id: int, type_filter: str | None = None) -> list[dict]:
+    """Return GROBID annotations for a document, optionally filtered by type."""
+    with get_db() as conn:
+        if type_filter:
+            rows = conn.execute(
+                """SELECT * FROM grobid_annotations
+                   WHERE doc_id = ? AND type = ?
+                   ORDER BY page, y""",
+                (doc_id, type_filter)
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """SELECT * FROM grobid_annotations
+                   WHERE doc_id = ?
+                   ORDER BY page, y""",
+                (doc_id,)
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def save_grobid_tei_xml(doc_id: int, tei_xml: str):
+    """Persist the raw TEI XML returned by Grobid against the document."""
+    with get_db() as conn:
+        conn.execute(
+            "UPDATE documents SET grobid_tei_xml = ? WHERE id = ?",
+            (tei_xml, doc_id)
+        )
+
+
+def get_grobid_tei_xml(doc_id: int) -> str | None:
+    """Return the stored TEI XML for a document, or None."""
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT grobid_tei_xml FROM documents WHERE id = ?", (doc_id,)
+        ).fetchone()
+    return row["grobid_tei_xml"] if row else None
+
+
+def update_grobid_annotation_note(ann_id: int, note: str) -> bool:
+    """Update the note on a single Grobid annotation."""
+    with get_db() as conn:
+        cur = conn.execute(
+            "UPDATE grobid_annotations SET note = ? WHERE id = ?",
+            (note, ann_id)
+        )
+        return cur.rowcount > 0
+
+
+def clear_grobid_annotations(doc_id: int) -> int:
+    """Delete all GROBID annotations for a document and return count."""
+    with get_db() as conn:
+        cursor = conn.execute(
+            "DELETE FROM grobid_annotations WHERE doc_id = ?",
+            (doc_id,)
+        )
+        return cursor.rowcount
+
+
+def get_grobid_annotation_types(doc_id: int) -> list[dict]:
+    """Return distinct annotation types and counts for a document."""
+    with get_db() as conn:
+        rows = conn.execute(
+            """SELECT type, COUNT(*) as count
+               FROM grobid_annotations
+               WHERE doc_id = ?
+               GROUP BY type
+               ORDER BY type""",
+            (doc_id,)
+        ).fetchall()
+        return [{'type': r['type'], 'count': r['count']} for r in rows]
+
+
+# ---------------------------------------------------------------------------
+# Grobid Sections
+# ---------------------------------------------------------------------------
+
+def save_grobid_sections(doc_id: int, sections: list[dict]):
+    """Bulk-insert Grobid sections for a document (clears existing first)."""
+    with get_db() as conn:
+        conn.execute("DELETE FROM grobid_sections WHERE doc_id = ?", (doc_id,))
+        for s in sections:
+            conn.execute(
+                """INSERT INTO grobid_sections
+                   (doc_id, title, body_text, page, x, y, w, h, level)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (doc_id, s.get('title', ''), s.get('body_text', ''),
+                 s.get('page', 0), s.get('x', 0.0), s.get('y', 0.0),
+                 s.get('w', 0.0), s.get('h', 0.0), s.get('level', 0))
+            )
+
+
+def get_grobid_sections(doc_id: int) -> list[dict]:
+    """Return all Grobid sections for a document ordered by page and position."""
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT * FROM grobid_sections WHERE doc_id = ? ORDER BY page, y",
+            (doc_id,)
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def update_grobid_section_note(section_id: int, note: str) -> bool:
+    """Update the note on a single Grobid section."""
+    with get_db() as conn:
+        cur = conn.execute(
+            "UPDATE grobid_sections SET note = ? WHERE id = ?",
+            (note, section_id)
+        )
+        return cur.rowcount > 0
+
+
+def clear_grobid_sections(doc_id: int) -> int:
+    """Delete all Grobid sections for a document and return count."""
+    with get_db() as conn:
+        cur = conn.execute("DELETE FROM grobid_sections WHERE doc_id = ?", (doc_id,))
+        return cur.rowcount
 
 
 # -- Internal helpers --------------------------------------------------------

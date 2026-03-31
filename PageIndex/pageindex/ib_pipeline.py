@@ -274,7 +274,7 @@ def run_ib_stage_compliance(matter_id: int):
         if not matter:
             raise ValueError(f"Matter {matter_id} not found")
 
-        im_text = _get_matter_document_text(matter_id, "information_memorandum")
+        # Reg38 checks plan contents — only the RP is needed, not the IM
         rp_text = _get_matter_document_text(matter_id, "resolution_plan")
 
         model = _get_model_for_stage("compliance")
@@ -284,7 +284,7 @@ def run_ib_stage_compliance(matter_id: int):
             model=model,
             corporate_debtor_name=matter["corporate_debtor_name"],
             resolution_applicant_name=matter.get("resolution_applicant_name", "Unknown"),
-            information_memorandum_text=im_text,
+            information_memorandum_text="",
             resolution_plan_text=rp_text,
             insolvency_type=matter.get("insolvency_type", "cirp"),
         )

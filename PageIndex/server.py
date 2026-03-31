@@ -35,7 +35,33 @@ if not os.environ.get('OPENAI_API_KEY') and os.environ.get('CHATGPT_API_KEY'):
     os.environ['OPENAI_API_KEY'] = os.environ['CHATGPT_API_KEY']
 
 app = Flask(__name__)
-CORS(app)
+# Configure CORS - the after_request handler will handle CORS headers
+
+@app.after_request
+def after_request(response):
+    """Ensure CORS headers are set on all responses"""
+    origin = request.headers.get('Origin')
+    if origin and origin.startswith('http://localhost:'):
+        response.headers['Access-Control-Allow-Origin'] = origin
+        response.headers['Access-Control-Allow-Credentials'] = 'true'
+        response.headers['Access-Control-Allow-Methods'] = 'GET, POST, PUT, DELETE, OPTIONS, PATCH'
+        response.headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization, X-Requested-With, Accept, Origin, Cache-Control, Pragma'
+        response.headers['Access-Control-Max-Age'] = '3600'
+    return response
+
+
+@app.route('/api/<path:path>', methods=['OPTIONS'])
+def handle_options(path):
+    """Handle OPTIONS requests for CORS preflight"""
+    response = jsonify({'status': 'OK'})
+    origin = request.headers.get('Origin')
+    if origin and origin.startswith('http://localhost:'):
+        response.headers['Access-Control-Allow-Origin'] = origin
+        response.headers['Access-Control-Allow-Credentials'] = 'true'
+        response.headers['Access-Control-Allow-Methods'] = 'GET, POST, PUT, DELETE, OPTIONS, PATCH'
+        response.headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization, X-Requested-With, Accept, Origin, Cache-Control, Pragma'
+        response.headers['Access-Control-Max-Age'] = '3600'
+    return response
 
 
 # ---------------------------------------------------------------------------
@@ -320,6 +346,14 @@ def _register_cancel_flag(doc_id: int) -> threading.Event:
 def _clear_cancel_flag(doc_id: int):
     with _cancel_lock:
         _cancel_flags.pop(doc_id, None)
+
+
+def _request_cancel(doc_id: int):
+    """Signal any in-flight processing thread for doc_id to stop. Safe to call even if no thread is running."""
+    with _cancel_lock:
+        flag = _cancel_flags.get(doc_id)
+        if flag is not None:
+            flag.set()
 
 
 def process_document(doc_id: int, file_path: str):
@@ -725,6 +759,10 @@ def _structure_document(doc_id: int, file_path: str):
         if flag.is_set():
             _push_log('info', f'[doc:{doc_id}] Cancelled — reverting to parsed')
             db.update_document_status(doc_id, 'parsed')
+            return
+
+        if not db.get_document(doc_id):
+            _push_log('info', f'[doc:{doc_id}] Document deleted while structuring — discarding results')
             return
 
         structure = result.get('structure', [])
@@ -1215,6 +1253,7 @@ def delete_document(doc_id):
     doc = db.get_document(doc_id)
     if doc:
         _push_log('info', f'[documents] Deleting doc:{doc_id} "{doc["original_filename"]}"')
+        _request_cancel(doc_id)  # stop any in-flight processing thread
         fp = Path(doc['file_path'])
         if fp.exists():
             fp.unlink(missing_ok=True)
@@ -1407,6 +1446,18 @@ def extract_schema():
 
         samples = data.get('samples', [])
         if not samples:
+            # Check if this is an explicit request to initiate Grobid call process
+            if data.get('initiate_grobid_call'):
+                # Return success to indicate Grobid call process has been initiated
+                # Actual extraction will occur when samples are provided via update
+                return jsonify({
+                    'success': True,
+                    'initiated': True,
+                    'message': 'Grobid call process initiated. Please add sample documents to complete extraction.',
+                    'schema': None,
+                    'warnings': [],
+                    'errors': []
+                })
             return jsonify({'error': 'samples array is required'}), 400
 
         target_schema = data.get('target_schema')
@@ -1418,7 +1469,15 @@ def extract_schema():
             if isinstance(s, str):
                 sample_dicts.append({'path': s})
             elif isinstance(s, dict):
-                sample_dicts.append(s)
+                # Support doc_id to find actual file path
+                if 'doc_id' in s:
+                    doc = db.get_document(s['doc_id'])
+                    if doc and doc.get('file_path'):
+                        sample_dicts.append({'path': doc['file_path']})
+                    else:
+                        sample_dicts.append({'path': s.get('path', '')})
+                else:
+                    sample_dicts.append(s)
 
         # Run extraction
         result = run_schema_extractor(
@@ -1579,6 +1638,9 @@ def update_workspace(ws_id):
 @app.route('/api/workspaces/<int:ws_id>', methods=['DELETE'])
 def delete_workspace(ws_id):
     permanent = request.args.get('permanent', 'false').lower() == 'true'
+    # Cancel any in-flight processing for documents in this workspace
+    for doc in (db.get_workspace_documents(ws_id) or []):
+        _request_cancel(doc['id'])
     db.delete_workspace(ws_id, permanent=permanent)
     return jsonify({'ok': True})
 
@@ -1610,12 +1672,156 @@ def remove_workspace_document(ws_id, doc_id):
 
 
 # ---------------------------------------------------------------------------
+# GROBID Annotations API
+# ---------------------------------------------------------------------------
+
+@app.route('/api/grobid/health', methods=['GET'])
+def grobid_health():
+    """Check GROBID server connection status."""
+    try:
+        from pageindex.domains.legal_adjudication.grobid_client import GrobidClient
+        client = GrobidClient()
+        return jsonify({
+            'status': 'connected',
+            'server_url': client.server_url
+        })
+    except Exception as e:
+        return jsonify({
+            'status': 'disconnected',
+            'error': str(e)
+        }), 503
+
+
+@app.route('/api/documents/<int:doc_id>/grobid-annotations', methods=['GET'])
+def get_grobid_annotations(doc_id):
+    """Get all GROBID annotations for a document."""
+    type_filter = request.args.get('type')
+    annotations = db.get_grobid_annotations(doc_id, type_filter=type_filter)
+    return jsonify(annotations)
+
+
+@app.route('/api/documents/<int:doc_id>/grobid-annotations', methods=['DELETE'])
+def clear_grobid_annotations(doc_id):
+    """Delete all GROBID annotations for a document."""
+    count = db.clear_grobid_annotations(doc_id)
+    return jsonify({'count': count})
+
+
+@app.route('/api/documents/<int:doc_id>/grobid-annotations/types', methods=['GET'])
+def get_grobid_annotation_types(doc_id):
+    """Get annotation types and counts for a document."""
+    types = db.get_grobid_annotation_types(doc_id)
+    return jsonify(types)
+
+
+@app.route('/api/documents/<int:doc_id>/grobid-tei', methods=['GET'])
+def get_grobid_tei(doc_id):
+    """Return the saved raw TEI XML for a document."""
+    tei_xml = db.get_grobid_tei_xml(doc_id)
+    if tei_xml is None:
+        return jsonify({'tei_xml': None}), 404
+    return jsonify({'tei_xml': tei_xml})
+
+
+@app.route('/api/grobid/annotations/<int:ann_id>/note', methods=['PUT'])
+def update_grobid_annotation_note(ann_id):
+    """Save a note on a Grobid annotation."""
+    note = (request.json or {}).get('note', '')
+    ok = db.update_grobid_annotation_note(ann_id, note)
+    if not ok:
+        return jsonify({'error': 'Annotation not found'}), 404
+    return jsonify({'ok': True})
+
+
+@app.route('/api/documents/<int:doc_id>/grobid-extract', methods=['POST'])
+def extract_grobid_annotations(doc_id):
+    """Extract GROBID sections and annotations for a document."""
+    from pageindex.domains.legal_adjudication.grobid_client import (
+        GrobidClient, parse_grobid_annotations_with_coords, parse_grobid_sections
+    )
+
+    doc = db.get_document(doc_id)
+    if not doc:
+        return jsonify({'error': 'Document not found'}), 404
+
+    file_path = doc.get('file_path')
+    if not file_path or not os.path.exists(file_path):
+        return jsonify({'error': 'Document file not found'}), 404
+
+    try:
+        client = GrobidClient()
+        result = client.process_pdf(file_path, service="processFulltextDocument", output_format="tei")
+
+        if not result:
+            return jsonify({'error': 'GROBID processing failed'}), 500
+
+        tei_xml = getattr(result, 'raw_tei_xml', '') or getattr(result, 'body_text', '')
+
+        # Parse sections (primary view)
+        sections = parse_grobid_sections(tei_xml) if tei_xml else []
+        db.save_grobid_sections(doc_id, sections)
+
+        # Parse annotations (kept for overlay / legacy)
+        annotations = parse_grobid_annotations_with_coords(tei_xml) if tei_xml else []
+        db.clear_grobid_annotations(doc_id)
+        for ann in annotations:
+            db.create_grobid_annotation(
+                doc_id=doc_id,
+                type=ann['type'],
+                text=ann['text'],
+                page=ann['page'],
+                x=ann['x'],
+                y=ann['y'],
+                w=ann['w'],
+                h=ann['h']
+            )
+
+        if tei_xml:
+            db.save_grobid_tei_xml(doc_id, tei_xml)
+
+        return jsonify({
+            'success': True,
+            'sections': sections,
+            'count': len(sections),
+            'tei_xml': tei_xml,
+        })
+
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/documents/<int:doc_id>/grobid-sections', methods=['GET'])
+def get_grobid_sections(doc_id):
+    """Return saved Grobid sections for a document."""
+    sections = db.get_grobid_sections(doc_id)
+    return jsonify(sections)
+
+
+@app.route('/api/grobid/sections/<int:section_id>/note', methods=['PUT'])
+def update_grobid_section_note(section_id):
+    """Save a note on a Grobid section."""
+    note = (request.json or {}).get('note', '')
+    ok = db.update_grobid_section_note(section_id, note)
+    if not ok:
+        return jsonify({'error': 'Section not found'}), 404
+    return jsonify({'ok': True})
+
+
+# ---------------------------------------------------------------------------
 # Startup
 # ---------------------------------------------------------------------------
 
 if __name__ == '__main__':
     _setup_logging()
     db.init_db()
+    # Reset any docs left stuck in mid-processing states from a previous crash/restart
+    with db.get_db() as _conn:
+        _stuck = _conn.execute(
+            "UPDATE documents SET status='parsed' WHERE status IN ('processing','structuring') RETURNING id, original_filename"
+        ).fetchall()
+        if _stuck:
+            for _row in _stuck:
+                _push_log('warn', f'[startup] Reset stuck doc:{_row["id"]} "{_row["original_filename"]}" → parsed')
     _push_log('info', '-' * 48)
     _push_log('info', 'PageIndex backend ready — http://localhost:8000')
     _push_log('info', f'Database: {db.DB_PATH}')

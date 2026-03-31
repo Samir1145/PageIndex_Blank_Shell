@@ -46,6 +46,21 @@ npm run lint     # ESLint
 npm run preview  # Preview production build
 ```
 
+### Testing
+```bash
+# Backend tests (run from PageIndex directory)
+python3 -m pytest tests/ -v
+
+# Specific test files
+python3 -m pytest tests/test_pipeline.py -v
+python3 -m pytest tests/test_agents.py -v
+python3 -m pytest tests/test_db.py -v
+
+# Frontend tests (if any are added)
+cd frontend
+npm test
+```
+
 ### Kill/restart server (common need)
 ```bash
 lsof -i :8000 -sTCP:LISTEN   # find PID
@@ -129,6 +144,7 @@ pipeline:
 | IBC | Final Report | fast | haiku-4-5 |
 
 ### Skills Files (`pageindex/prompts/skills/`)
+
 Each agent has a `{name}_skills.md` file loaded as the system prompt. These contain domain expertise (Indian procedural law, IRAC discipline, citation formats, drafting conventions). The task prompt is the user message. This split enables prompt caching.
 
 ```
@@ -142,6 +158,7 @@ drafter_skills.md
 ```
 
 ### Prompt Templates (`pageindex/prompts/`)
+
 All prompts are `.md` files with `{{variable}}` placeholders loaded by `prompt_loader.py`. Use `load_prompt(name, **vars)` for task prompts and `load_skills(name)` for system prompts. The loader is LRU-cached; call `reload_prompts()` to clear.
 
 ### Pipeline Status Machine
@@ -171,6 +188,7 @@ pending
 ```
 
 ### Backend (`server.py` + `db.py`)
+
 `server.py` exposes REST endpoints for both PageIndex documents and pipeline cases. Each pipeline stage has a `POST /api/cases/<id>/run/<stage>` endpoint that spawns a background thread. Logs stream via SSE (`GET /api/logs/stream`).
 
 **IBC Pipeline Endpoints:**
@@ -217,6 +235,7 @@ pending
 - `insolvency_results` — all pipeline outputs: `section_29a_report`, `reg38_compliance_report`, `financial_assessment`, `liquidation_waterfall`, `verification_report`, recommendation
 
 ### Pydantic Models (`pageindex/models.py`)
+
 Canonical data contracts between agents. Key models:
 - `StandardizedPartySubmission` — Clerk output (facts, issues, citations, prayers)
 - `VerifiedPartySubmission` — Verifier output (confidence, flags, citation audit)
@@ -227,6 +246,7 @@ Canonical data contracts between agents. Key models:
 - `FramedIssue` — carries `issue_id` as provenance anchor through the entire chain
 
 ### Frontend (`frontend/src/App.jsx`)
+
 Single React component (~2000 lines). Two modes: Document mode (PageIndex tree viewer + PDF) and Case mode (pipeline UI).
 
 **Case mode** has 8-step progress bar and 8 tabs for the legacy adversarial pipeline: Setup, Clerk, Verify, Registrar, Procedure, Stress (Devil's Advocate), Judge, Draft. Uses `statusRank()` helper for progress bar logic. Polls case status every 2 seconds. Human review gate is in the Devil's Advocate tab.
@@ -234,6 +254,7 @@ Single React component (~2000 lines). Two modes: Document mode (PageIndex tree v
 **IBC Verification mode** (separate UI flow) has 5 stages: Document Intake, Eligibility (29A), Compliance (R38), Financial Check, Final Report. Tracks insolvency matters with creditor claims and produces verification reports with recommendations.
 
 ### Environment
+
 - Backend: `OLLAMA_API_BASE=http://localhost:11434` in `PageIndex/.env` (default Ollama endpoint)
 - All LLM calls go through **LiteLLM**, which routes to:
   - **Ollama** (local inference) — configured via `OLLAMA_API_BASE`
@@ -305,7 +326,7 @@ Create matter → POST /api/insolvency/matters
 PageIndex/                        # Backend root
 ├── pageindex/                    # Core package
 │   ├── page_index.py             # PageIndex tree-building algorithm
-│   ├── page_index_md.py          # Markdown variant
+│   ├── page_index_md.py          # Mark variant
 │   ├── utils.py                  # LLM helpers, PDF parsing, token counting
 │   ├── agents.py                 # Legacy 7-agent functions (clerk, verifier, etc.)
 │   ├── pipeline.py               # Legacy pipeline orchestration
@@ -337,3 +358,31 @@ frontend/
     ├── App.jsx                   # Entire UI — Document mode + Case mode
     └── App.css                   # All styles
 ```
+
+---
+
+## Common Development Tasks
+
+### Debugging Backend Issues
+1. Check server logs in real-time: `tail -f PageIndex/server.log` (if logging enabled)
+2. Verify Ollama is running: `curl http://localhost:11434/api/tags`
+3. Test individual pipeline stages manually using the API endpoints
+4. Check database state with SQLite browser or command line: `sqlite3 PageIndex/pageindex.db`
+
+### Debugging Frontend Issues
+1. Check browser console for React errors
+2. Verify API connectivity: Network tab in dev tools
+3. Check WebSocket connections for live updates
+4. Validate environment variables in `.env` files
+
+### Adding New Features
+1. For new document analysis capabilities, consider adding to the domains structure
+2. For backend API changes, update both server.py and corresponding db.py functions
+3. For frontend changes, modify App.jsx (single component architecture)
+4. Always run relevant tests after changes: `python3 -m pytest tests/ -v`
+
+### Performance Optimization
+1. Monitor LLM response times - consider adjusting temperature/max_tokens
+2. Check database indexing for frequent queries
+3. Optimize PDF processing for large documents
+4. Consider caching frequently accessed trees or analysis results

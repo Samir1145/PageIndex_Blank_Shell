@@ -1,0 +1,159 @@
+{
+  "document_type": "court_order",
+  "domain": "legal_adjudication",
+  "version": "1.0.0",
+  "description": "Court Order - Official directive from a judge or court",
+  "structure": {
+    "order_metadata": {
+      "order": 1,
+      "required": true,
+      "description": "Metadata about the court order",
+      "fields": {
+        "court_name": {
+          "type": "string",
+          "description": "Name of the issuing court"
+        },
+        "case_number": {
+          "type": "string",
+          "description": "Case reference number"
+        },
+        "date_of_issue": {
+          "type": "date",
+          "description": "Date the order was issued"
+        },
+        "judge_name": {
+          "type": "string",
+          "description": "Name of the presiding judge"
+        },
+        "court_address": {
+          "type": "string",
+          "description": "Address of the court"
+        },
+        "serial_number": {
+          "type": "string",
+          "description": "Order serial/registry number"
+        }
+      }
+    },
+    "parties": {
+      "order": 2,
+      "required": true,
+      "description": "Parties to the case",
+      "fields": {
+        "petitioner": {
+          "type": "object",
+          "fields": {
+            "name": {"type": "string", "required": true},
+            "advocate": {"type": "string"},
+            "respondent": {"type": "string"}
+          }
+        },
+        "respondent": {
+          "type": "object",
+          "fields": {
+            "name": {"type": "string", "required": true},
+            "advocate": {"type": "string"},
+            "petitioner": {"type": "string"}
+          }
+        }
+      }
+    },
+    "background": {
+      "order": 3,
+      "required": true,
+      "description": "Factual and legal background",
+      "fields": {
+        "brief_facts": {
+          "type": "string",
+          "description": "Summary of relevant facts"
+        },
+        "legal_issues": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "Issues before the court"
+        },
+        "relevant_laws": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "Laws and statutes cited"
+        }
+      }
+    },
+    "analysis": {
+      "order": 4,
+      "required": true,
+      "description": "Court's reasoning and analysis",
+      "fields": {
+        "argument_discussion": {
+          "type": "string",
+          "description": "Discussion of arguments from both sides"
+        },
+        "precedent_citations": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "Previous cases cited"
+        },
+        "legal_principles": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "Legal principles applied"
+        }
+      }
+    },
+    "order": {
+      "order": 5,
+      "required": true,
+      "description": "The actual order/directions",
+      "fields": {
+        "directions": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "Specific directions given by court"
+        },
+        "costs": {
+          "type": "object",
+          "fields": {
+            "awarded_to": {"type": "string"},
+            "amount": {"type": "number"},
+            "currency": {"type": "string", "default": "INR"}
+          }
+        },
+        "future_deadline": {
+          "type": "string",
+          "description": "Any future date mentioned"
+        }
+      }
+    },
+    "authentication": {
+      "order": 6,
+      "required": true,
+      "description": "Authentication details",
+      "fields": {
+        "signed_by": {
+          "type": "object",
+          "fields": {
+            "name": {"type": "string"},
+            "title": {"type": "string"}
+          }
+        },
+        "date_signed": {"type": "date"},
+        "seal_present": {"type": "boolean"}
+      }
+    }
+  },
+  "pipeline": {
+    "stages": [
+      {"id": "extract_metadata", "agent": "clerk", "description": "Extract order metadata"},
+      {"id": "extract_parties", "agent": "analyst", "description": "Extract party information"},
+      {"id": "extract_background", "agent": "analyst", "description": "Extract case background"},
+      {"id": "extract_analysis", "agent": "issues_extractor", "description": "Extract court analysis"},
+      {"id": "extract_order", "agent": "drafter", "description": "Extract order directions"},
+      {"id": "verify_auth", "agent": "verifier", "description": "Verify authentication"}
+    ],
+    "output_schema": "court_order"
+  },
+  "human_review": {
+    "stages": ["extract_order"],
+    "description": "Human review required for final order directions"
+  }
+}

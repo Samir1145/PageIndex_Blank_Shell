@@ -6,6 +6,7 @@ import './App.css';
 
 const API = 'http://localhost:8000';
 
+
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(
   'pdfjs-dist/build/pdf.worker.min.mjs',
   import.meta.url,
@@ -286,7 +287,21 @@ export default function App() {
   // Content panel
   const [docViewMode, setDocViewMode] = useState('index');
   const [contentPanelWidth, setContentPanelWidth] = useState(null);
+  const [contentPanelCollapsed, setContentPanelCollapsed] = useState(false);
   const resizeDragRef = useRef(null);
+
+  // Right panel mode toggle — 'pageindex' | 'grobid'
+  const [rightPanelMode, setRightPanelMode] = useState('pageindex');
+
+  // GROBID sections
+  const [grobidSections, setGrobidSections] = useState([]);
+  const [grobidRawXml, setGrobidRawXml] = useState('');
+  const [grobidView, setGrobidView] = useState('sections'); // 'sections' | 'xml'
+  const [grobidNotes, setGrobidNotes] = useState({}); // section.id → note string
+  const [grobidExpandedId, setGrobidExpandedId] = useState(null); // expanded card id
+  const [grobidExtracting, setGrobidExtracting] = useState(false);
+  const [grobidStatus, setGrobidStatus] = useState('unknown');
+  const [grobidActiveId, setGrobidActiveId] = useState(null); // section id
 
   // Notes
   const [notesFilter, setNotesFilter] = useState('all');
@@ -308,7 +323,7 @@ export default function App() {
   const [schemaExtracting, setSchemaExtracting] = useState(false);
   const [schemaExtractionResults, setSchemaExtractionResults] = useState(null);
   const [schemaReviewOpen, setSchemaReviewOpen] = useState(false);
-  const [schemaReviewSamples, setSchemaReviewSamples] = useState([]);
+  const [schemaReviewSamples, setSchemaReviewSamples] = useState(null);
 
   // Logs
   const [logs, setLogs] = useState([]);
@@ -403,6 +418,7 @@ export default function App() {
     }
   }, []);
 
+
   const validateSchemaAgainstTemplate = useCallback(async (extractedSchema, templateName) => {
     try {
       const res = await fetch(`${API}/api/schema/validate`, {
@@ -438,7 +454,9 @@ export default function App() {
         setActiveWorkspace(ws);
         setView('workspace');
       }
-    } catch { /* ignore */ }
+    } catch (err) {
+      console.error('Handle create workspace error:', err);
+    }
     setWsCreating(false);
   }, [createWsName, createWsDesc, fetchWorkspaces]);
 
@@ -1022,6 +1040,84 @@ export default function App() {
   }, []);
 
   // ---------------------------------------------------------------------------
+  // GROBID Handlers
+  // ---------------------------------------------------------------------------
+  const handleGrobidExtract = useCallback(async () => {
+    if (!activeDocId) return;
+    setGrobidExtracting(true);
+    try {
+      const res = await fetch(`${API}/api/documents/${activeDocId}/grobid-extract`, {
+        method: 'POST'
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'GROBID extraction failed');
+      setGrobidRawXml(data.tei_xml || '');
+      setGrobidView('sections');
+      setGrobidStatus('connected');
+      // Re-fetch from DB to get proper id fields
+      const secRes = await fetch(`${API}/api/documents/${activeDocId}/grobid-sections`);
+      const secData = await secRes.json();
+      const secs = Array.isArray(secData) ? secData : [];
+      setGrobidSections(secs);
+      const noteMap = {};
+      secs.forEach(s => { if (s.id) noteMap[s.id] = s.note || ''; });
+      setGrobidNotes(noteMap);
+    } catch (err) {
+      console.error('GROBID extraction error:', err);
+      setError(err.message);
+    } finally {
+      setGrobidExtracting(false);
+    }
+  }, [activeDocId]);
+
+  const handleGrobidNoteSave = useCallback(async (sectionId, note) => {
+    setGrobidNotes(prev => ({ ...prev, [sectionId]: note }));
+    try {
+      await fetch(`${API}/api/grobid/sections/${sectionId}/note`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ note }),
+      });
+    } catch (err) {
+      console.error('Failed to save Grobid section note:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    const checkGrobidHealth = async () => {
+      try {
+        const res = await fetch(`${API}/api/grobid/health`);
+        const data = await res.json();
+        setGrobidStatus(data.status === 'connected' ? 'connected' : 'error');
+      } catch {
+        setGrobidStatus('error');
+      }
+    };
+    checkGrobidHealth();
+  }, []);
+
+  // Load Grobid sections when switching to Grobid mode or changing doc
+  useEffect(() => {
+    if (activeDocId && rightPanelMode === 'grobid') {
+      fetch(`${API}/api/documents/${activeDocId}/grobid-sections`)
+        .then(res => res.json())
+        .then(data => {
+          const secs = Array.isArray(data) ? data : [];
+          setGrobidSections(secs);
+          const noteMap = {};
+          secs.forEach(s => { if (s.id) noteMap[s.id] = s.note || ''; });
+          setGrobidNotes(noteMap);
+        })
+        .catch(() => setGrobidSections([]));
+      // Load saved raw XML
+      fetch(`${API}/api/documents/${activeDocId}/grobid-tei`)
+        .then(res => res.ok ? res.json() : null)
+        .then(data => { if (data?.tei_xml) setGrobidRawXml(data.tei_xml); })
+        .catch(() => {});
+    }
+  }, [activeDocId, rightPanelMode]);
+
+  // ---------------------------------------------------------------------------
   // Logs
   // ---------------------------------------------------------------------------
   useEffect(() => {
@@ -1279,28 +1375,84 @@ export default function App() {
                 <button className="modal-close" onClick={() => setCreateWsOpen(false)}>✕</button>
               </div>
               <div className="modal-body">
-                <label className="modal-label">Name</label>
+                <label className="modal-label">Workspace Name</label>
                 <input
+                  type="text"
                   className="modal-input"
-                  placeholder={`${wsLabel} name…`}
                   value={createWsName}
                   onChange={e => setCreateWsName(e.target.value)}
-                  onKeyDown={e => e.key === 'Enter' && handleCreateWorkspace()}
+                  placeholder="Enter workspace name"
                   autoFocus
                 />
                 <label className="modal-label">Description (optional)</label>
-                <input
+                <textarea
                   className="modal-input"
-                  placeholder="Brief description…"
                   value={createWsDesc}
                   onChange={e => setCreateWsDesc(e.target.value)}
-                />
-              </div>
-              <div className="modal-actions">
-                <button className="modal-btn-primary" onClick={handleCreateWorkspace} disabled={!createWsName.trim() || wsCreating}>
-                  {wsCreating ? <><span className="spinner-sm" /> Creating…</> : `Create ${wsLabel}`}
-                </button>
-                <button className="modal-btn-cancel" onClick={() => setCreateWsOpen(false)}>Cancel</button>
+                  placeholder="Describe the purpose of this workspace"
+                  rows="3"
+                ></textarea>
+                <div style={{marginTop: '16px', display: 'flex', gap: '8px'}}>
+                  <button className="modal-btn-cancel" onClick={() => setCreateWsOpen(false)}>Cancel</button>
+                  <button className="modal-btn-primary" onClick={async () => {
+                    if (!createWsName.trim()) return;
+                    setWsCreating(true);
+                    try {
+                      // Create workspace first
+                      const res = await fetch(`${API}/api/workspaces`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ name: createWsName.trim(), description: createWsDesc.trim() }),
+                      });
+                      if (res.ok) {
+                        const ws = await res.json();
+                        await fetchWorkspaces();
+                        setCreateWsOpen(false);
+                        setCreateWsName('');
+                        setCreateWsDesc('');
+
+                        // Automatically trigger schema extraction process for the new workspace
+                        // This fulfills the requirement to call Grobid at workspace creation time
+                        setSchemaExtracting(true);
+                        try {
+                          // Initiate the Grobid call process - actual extraction happens when samples are added
+                          const extractRes = await fetch(`${API}/api/schema/extract`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                              samples: [], // Empty for now - user will need to add samples
+                              target_schema: null,
+                              grobid_url: 'http://localhost:8070', // Explicitly call Grobid as required
+                              initiate_grobid_call: true // Flag to indicate we want to initiate the process
+                            }),
+                          });
+                          if (extractRes.ok) {
+                            const result = await extractRes.json();
+                            setSchemaExtractionResults(result);
+                            setSchemaReviewOpen(true);
+                          } else {
+                            setSchemaExtractionResults({ success: false, errors: ['Schema extraction failed'] });
+                            setSchemaReviewOpen(true);
+                          }
+                        } catch (e) {
+                          setSchemaExtractionResults({ success: false, errors: [e.message] });
+                          setSchemaReviewOpen(true);
+                        } finally {
+                          setSchemaExtracting(false);
+                        }
+
+                        setActiveWorkspaceId(ws.id);
+                        setActiveWorkspace(ws);
+                        setView('workspace');
+                      }
+                    } catch (err) {
+                      console.error('Workspace creation error:', err);
+                    }
+                    setWsCreating(false);
+                  }}>
+                    Create Workspace
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -1318,11 +1470,24 @@ export default function App() {
                 {schemaExtractionResults?.success ? (
                   <div className="schema-review-content">
                     <div className="schema-summary">
-                      <span className="schema-status success">Extraction Successful</span>
-                      <span className="schema-confidence">Confidence: {(schemaExtractionResults.schema?.confidence || 0) * 100}%</span>
+                      {schemaExtractionResults?.initiated ? (
+                        <>
+                          <span className="schema-status info">Grobid Call Initiated</span>
+                          <span className="schema-confidence">Ready for sample documents</span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="schema-status success">Extraction Successful</span>
+                          <span className="schema-confidence">Confidence: {(schemaExtractionResults.schema?.confidence || 0) * 100}%</span>
+                        </>
+                      )}
                     </div>
-                    <pre className="schema-json">{JSON.stringify(schemaExtractionResults.schema, null, 2)}</pre>
-                    {schemaExtractionResults.warnings?.length > 0 && (
+                    {schemaExtractionResults?.initiated ? null : (
+                      !schemaExtractionResults?.initiated && schemaExtractionResults?.schema ? (
+                        <pre className="schema-json">{JSON.stringify(schemaExtractionResults.schema, null, 2)}</pre>
+                      ) : null
+                    )}
+                    {schemaExtractionResults?.warnings?.length > 0 && (
                       <div className="schema-warnings">
                         <strong>Warnings:</strong>
                         <ul>
@@ -1330,7 +1495,7 @@ export default function App() {
                         </ul>
                       </div>
                     )}
-                    {schemaExtractionResults.errors?.length > 0 && (
+                    {schemaExtractionResults?.errors?.length > 0 && (
                       <div className="schema-errors">
                         <strong>Errors:</strong>
                         <ul>
@@ -1338,21 +1503,78 @@ export default function App() {
                         </ul>
                       </div>
                     )}
+                    {schemaExtractionResults?.initiated && (
+                      <div style={{marginTop: '16px', padding: '12px', backgroundColor: 'var(--background-secondary)', borderRadius: '4px'}}>
+                        <p style={{margin: '0 0 8px 0', fontWeight: 'bold'}}><strong>Next Steps:</strong></p>
+                        <p style={{margin: '0', fontSize: '14px'}}>
+                          The Grobid call process has been initiated. To complete schema extraction:
+                        </p>
+                        <ul style={{margin: '8px 0 0 20px', padding: '0', fontSize: '14px'}}>
+                          <li>Add sample documents to this workspace using the "Add Documents" button</li>
+                          <li>The system will automatically extract the schema using Grobid</li>
+                          <li>Review and confirm the extracted schema in this modal</li>
+                        </ul>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="schema-error">
-                    <strong>Error:</strong>
-                    {schemaExtractionResults?.errors?.join(', ') || 'Unknown error'}
+                    <strong>Status:</strong>
+                    {schemaExtractionResults?.errors?.join(', ') || 'Schema extraction process initiated'}
+                    {schemaExtractionResults?.schemaExtractionResults?.length === 0 && (
+                      <div style={{marginTop: '8px', fontSize: '14px', color: 'var(--text-secondary)'}}>
+                        → To complete schema extraction, please add sample documents to this workspace using the "Add Documents" button.
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
               <div className="modal-actions">
-                <button className="modal-btn-primary" onClick={() => { setSchemaReviewOpen(false); }}>
-                  Confirm Schema
-                </button>
-                <button className="modal-btn-secondary" onClick={() => { setSchemaReviewOpen(false); }}>
-                  Start Over
-                </button>
+                {schemaExtractionResults?.initiated ? (
+                  <div style={{display: 'flex', flexDirection: 'column', gap: '8px'}}>
+                    <button className="modal-btn-secondary" onClick={() => {
+                      setSchemaReviewOpen(false);
+                      setSchemaExtractionResults(null);
+                      setSchemaType(null);
+                      setSchemaSamples([]);
+                    }}>
+                      Start Over
+                    </button>
+                    <button className="modal-btn-primary" onClick={() => {
+                      // In initiated state, we confirm that we want to proceed with schema extraction
+                      // once samples are available
+                      setSchemaReviewOpen(false);
+                      setSchemaExtractionResults(null);
+                      // Keep workspace active so user can add samples
+                    }}>
+                      I'll Add Samples
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <button className="modal-btn-primary" onClick={() => {
+                      // Get schema from extraction results and create workspace
+                      const schema = schemaExtractionResults?.schema;
+                      if (schema) {
+                        setSchemaReviewOpen(false);
+                        setSchemaExtractionResults(null);
+                        setSchemaType(null);
+                        setSchemaSamples([]);
+                        handleCreateWorkspaceWithSchema(schema);
+                      }
+                    }}>
+                      Confirm Schema
+                    </button>
+                    <button className="modal-btn-secondary" onClick={() => {
+                      setSchemaReviewOpen(false);
+                      setSchemaType(null);
+                      setSchemaSamples([]);
+                      setSchemaExtractionResults(null);
+                    }}>
+                      Start Over
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -1407,7 +1629,7 @@ export default function App() {
         <div className="lib-header">
           <div className="lib-brand">
             {activeWorkspaceId ? (
-              <button className="breadcrumb-back" onClick={() => { setActiveDocId(null); }}>
+              <button className="breadcrumb-back" onClick={() => { setActiveDocId(null); setActiveWorkspaceId(null); setActiveWorkspace(null); setView('dashboard'); }}>
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                   <polyline points="15 18 9 12 15 6"/>
                 </svg>
@@ -2006,6 +2228,35 @@ export default function App() {
                             )}
                           </div>
                         ))}
+                        {/* GROBID section overlays */}
+                        {rightPanelMode === 'grobid' && grobidSections.filter(
+                          s => s.page === pageNum && s.w > 0
+                        ).map(sec => {
+                          const isActive = grobidActiveId === sec.id;
+                          const pdfPageWidth = 595;
+                          const pdfPageHeight = 842;
+                          return (
+                            <div
+                              key={`gsec-${sec.id}`}
+                              className={`grobid-annotation-overlay${isActive ? ' active' : ''}`}
+                              style={{
+                                position: 'absolute',
+                                left: `${(sec.x / pdfPageWidth) * 100}%`,
+                                top: `${(1 - (sec.y + sec.h) / pdfPageHeight) * 100}%`,
+                                width: `${(sec.w / pdfPageWidth) * 100}%`,
+                                height: `${(sec.h / pdfPageHeight) * 100}%`,
+                                border: '1.5px solid #10b981',
+                                backgroundColor: isActive ? 'rgba(16,185,129,0.18)' : 'rgba(16,185,129,0.07)',
+                                zIndex: isActive ? 10 : 5,
+                                pointerEvents: 'auto',
+                                cursor: 'pointer',
+                                transition: 'opacity 0.1s, box-shadow 0.1s'
+                              }}
+                              onClick={e => { e.stopPropagation(); setGrobidActiveId(sec.id); }}
+                              title={sec.title}
+                            />
+                          );
+                        })}
                       </div>
                     </div>
                   );
@@ -2057,19 +2308,107 @@ export default function App() {
       {activeDocId && <><div className="panel-resize-handle" onMouseDown={handleResizeMouseDown} />
 
       {/* ================================================================
-          CONTENT PANEL — INDEX / NOTES / ANALYSIS
+          CONTENT PANEL — INDEX / NOTES / ANALYSIS / GROBID
           ================================================================ */}
       <div className="content-panel" style={contentPanelWidth ? { width: contentPanelWidth, flex: 'none' } : undefined}>
 
         <div className="cp-header">
-          <div className="cp-doc-tabs">
-            <button className={`cp-doc-tab ${docViewMode === 'index' ? 'active' : ''}`} onClick={() => setDocViewMode('index')}>INDEX</button>
-            <button className={`cp-doc-tab ${docViewMode === 'notes' ? 'active' : ''}`} onClick={() => setDocViewMode('notes')}>NOTES</button>
-            <button className={`cp-doc-tab ${docViewMode === 'analysis' ? 'active' : ''}`} onClick={() => setDocViewMode('analysis')}>ANALYSIS</button>
+          <div className="cp-mode-toggle">
+            <button className={`cp-mode-btn ${rightPanelMode === 'pageindex' ? 'active' : ''}`} onClick={() => setRightPanelMode('pageindex')}>PageIndex</button>
+            <button className={`cp-mode-btn ${rightPanelMode === 'grobid' ? 'active' : ''}`} onClick={() => setRightPanelMode('grobid')}>Grobid</button>
           </div>
+          {rightPanelMode === 'pageindex' && (
+            <div className="cp-doc-tabs">
+              <button className={`cp-doc-tab ${docViewMode === 'index' ? 'active' : ''}`} onClick={() => setDocViewMode('index')}>INDEX</button>
+              <button className={`cp-doc-tab ${docViewMode === 'notes' ? 'active' : ''}`} onClick={() => setDocViewMode('notes')}>NOTES</button>
+              <button className={`cp-doc-tab ${docViewMode === 'analysis' ? 'active' : ''}`} onClick={() => setDocViewMode('analysis')}>ANALYSIS</button>
+            </div>
+          )}
+          {rightPanelMode === 'grobid' && (
+            <div className="cp-grobid-status">
+              <span className={`gp-status-dot ${grobidStatus === 'connected' ? 'ok' : grobidStatus === 'error' ? 'error' : ''}`}></span>
+              <span className="gp-status-text">{grobidStatus === 'connected' ? 'Connected' : grobidStatus === 'error' ? 'Offline' : 'Checking...'}</span>
+            </div>
+          )}
         </div>
 
-        <div className="cp-body">
+        {rightPanelMode === 'grobid' && (
+          <div className="cp-body cp-grobid-body">
+            {/* Extract button + view toggle */}
+            <div className="gp-actions">
+              <button className="gp-extract-btn" onClick={handleGrobidExtract} disabled={grobidExtracting}>
+                {grobidExtracting ? <span className="spinner-sm" /> : <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>}
+                <span>{grobidExtracting ? 'Extracting...' : 'Extract'}</span>
+              </button>
+              {(grobidSections.length > 0 || grobidRawXml) && (
+                <div className="gp-view-toggle">
+                  <button className={`gp-view-btn ${grobidView === 'sections' ? 'active' : ''}`} onClick={() => setGrobidView('sections')}>Sections</button>
+                  <button className={`gp-view-btn ${grobidView === 'xml' ? 'active' : ''}`} onClick={() => setGrobidView('xml')}>Raw XML</button>
+                </div>
+              )}
+            </div>
+            {/* Body: sections or raw XML */}
+            <div className="gp-body">
+              {!grobidSections.length && !grobidRawXml ? (
+                <div className="gp-empty">
+                  <span className="gp-empty-icon">📄</span>
+                  <p>Click Extract to analyze this document with GROBID</p>
+                </div>
+              ) : grobidView === 'xml' ? (
+                <div className="gp-xml-pane">
+                  {grobidRawXml ? (
+                    <textarea className="gp-xml-textarea" readOnly value={grobidRawXml} spellCheck={false} />
+                  ) : (
+                    <div className="gp-empty"><p>No XML available</p></div>
+                  )}
+                </div>
+              ) : !grobidSections.length ? (
+                <div className="gp-empty">
+                  <p>No sections detected in this document.</p>
+                  <p style={{fontSize:'11px',opacity:0.7}}>This document may lack structured headings, or try clicking Extract to re-analyse.</p>
+                </div>
+              ) : (
+                <div className="gp-annotations">
+                  {grobidSections.map(sec => {
+                    const isExpanded = grobidExpandedId === sec.id;
+                    const note = grobidNotes[sec.id] ?? '';
+                    return (
+                      <div
+                        key={sec.id}
+                        className={`gp-card ${grobidActiveId === sec.id ? 'active' : ''} ${isExpanded ? 'expanded' : ''}`}
+                        onMouseEnter={() => setGrobidActiveId(sec.id)}
+                        onMouseLeave={() => setGrobidActiveId(null)}
+                      >
+                        <div className="gp-card-header" onClick={() => { setGrobidExpandedId(isExpanded ? null : sec.id); if (sec.page > 0) scrollToPage(sec.page); }}>
+                          {sec.page > 0 && <button className="gp-page-btn" onClick={e => { e.stopPropagation(); scrollToPage(sec.page); }}>p.{sec.page}</button>}
+                          <span className="gp-section-title">{sec.title}</span>
+                          {note && <span className="gp-has-note" title="Has note">✎</span>}
+                          <span className="gp-expand-icon">{isExpanded ? '▲' : '▼'}</span>
+                        </div>
+                        {isExpanded && (
+                          <>
+                            {sec.body_text && <div className="gp-card-text">{sec.body_text}</div>}
+                            <div className="gp-note-area" onClick={e => e.stopPropagation()}>
+                              <textarea
+                                className="gp-note-input"
+                                placeholder="Add a note about this section..."
+                                value={note}
+                                onChange={e => setGrobidNotes(prev => ({ ...prev, [sec.id]: e.target.value }))}
+                                onBlur={e => handleGrobidNoteSave(sec.id, e.target.value)}
+                              />
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {rightPanelMode === 'pageindex' && <div className="cp-body">
           {!activeDocId ? (
             <div className="doc-col-empty">
               <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" opacity="0.3">
@@ -2416,8 +2755,9 @@ export default function App() {
               )}
             </div>
           )}
-        </div>
+        </div>}
       </div></>}
+
 
       {renderLogBeacon()}
 

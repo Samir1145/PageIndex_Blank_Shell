@@ -1,5 +1,5 @@
 # model: "gpt-4o-2024-11-20"
-model: "ollama/qwen3-coder-next:cloud"
+model: "ollama/ministral-3:14b-cloud"
 toc_check_page_num: 20
 max_page_num_each_node: 10
 max_token_num_each_node: 20000
@@ -43,10 +43,10 @@ pipeline:
   # Legacy agents (kept for backward compatibility with old cases):
   #   Clerk / Verifier          → model_fast
   #   Procedural                → model_balanced
-  model_fast:     "ollama/qwen3-coder-next:cloud"  # Analyst, Doc Extractor, Note Builder, Doc Chat, Clerk, Verifier
-  model_balanced: "ollama/qwen3-coder-next:cloud"  # Registrar, Issues Extractor (2-pass frame step)
-  model_powerful: "ollama/qwen3-coder-next:cloud"  # Judge, Devil's Advocate (deep reasoning)
-  model_vision:   "ollama/qwen3-coder-next:cloud"  # vision fallback for pages Tesseract cannot read
+  model_fast:     "ollama/ministral-3:14b-cloud"  # Analyst, Doc Extractor, Note Builder, Doc Chat, Clerk, Verifier
+  model_balanced: "ollama/ministral-3:14b-cloud"  # Registrar, Issues Extractor (2-pass frame step)
+  model_powerful: "ollama/ministral-3:14b-cloud"  # Judge, Devil's Advocate (deep reasoning)
+  model_vision:   "ollama/ministral-3:14b-cloud"  # vision fallback for pages Tesseract cannot read
                                           # set to "" to disable vision fallback entirely
 
   # Per-agent sampling temperature (0 = fully deterministic)
@@ -72,7 +72,7 @@ pipeline:
 
   # Maximum tokens to inject as document text into any agent prompt.
   # Documents longer than this are truncated with a note.
-  max_doc_tokens: 80000
+  max_doc_tokens: 30000
 
 # ── IBC Resolution Plan Verification Configuration ──────────────────────────
 ibc_verification:
@@ -151,6 +151,7 @@ monitoring:
     "claude-haiku":             { input: 0.80,  output: 4.00  }
     # Ollama (local inference — no per-token cost)
     "qwen3-coder-next:cloud":        { input: 0.00,  output: 0.00  }
+    "glm-4.7:cloud":                 { input: 0.00,  output: 0.00  }
 
 # ── IBC Resolution Plan Verification Configuration ────────────────────────────
 ibc_verification:
